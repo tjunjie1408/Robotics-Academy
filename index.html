@@ -1,0 +1,1968 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.10">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Robotics Academy (Built on Lynch &amp; Park / Solà / CMU 16-745 / Barfoot / PRBonn / F1TENTH)">
+<meta name="dcterms.date" content="2026-12-26">
+
+<title>Robotics Academy: From SciML &amp; Systems Programming to Core Robotics</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="site_libs/quarto-nav/headroom.min.js"></script>
+<script src="site_libs/clipboard/clipboard.min.js"></script>
+<script src="site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="site_libs/quarto-search/fuse.min.js"></script>
+<script src="site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="./">
+<link href="./01_p1_rigid_body_lie_groups.html" rel="next">
+<script src="site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="site_libs/quarto-html/popper.min.js"></script>
+<script src="site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="site_libs/quarto-html/anchor.min.js"></script>
+<link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-76fa0636f8f0471db87466b1bb44c0ae.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="site_libs/bootstrap/bootstrap-b417c784ba0b1987478d48c30c8130de.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-75675263c98d62abc1d190f549165167.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-b417c784ba0b1987478d48c30c8130de.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script defer="" src="assets/katex/contrib/auto-render.min.js"></script>
+
+  <script>window.backupDefine = window.define; window.define = undefined;</script><script src="assets/katex/katex.min.js"></script>
+  <script>document.addEventListener("DOMContentLoaded", function () {
+ var mathElements = document.getElementsByClassName("math");
+ var macros = [];
+ for (var i = 0; i < mathElements.length; i++) {
+  var texText = mathElements[i].firstChild;
+  if (mathElements[i].tagName == "SPAN") {
+   katex.render(texText.data, mathElements[i], {
+    displayMode: mathElements[i].classList.contains('display'),
+    throwOnError: false,
+    macros: macros,
+    fleqn: false
+   });
+}}});
+  </script>
+  <script>window.define = window.backupDefine; window.backupDefine = undefined;</script><link rel="stylesheet" href="assets/katex/katex.min.css">
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="styles.css">
+</head>
+
+<body class="nav-sidebar floating quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./index.html">Welcome to Robotics Academy (P1–P4 Zero-Shortcut Transition Guide)</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto" aria-label="Site">
+    <div class="pt-lg-2 mt-2 text-left sidebar-header">
+    <div class="sidebar-title mb-0 py-0">
+      <a href="./">Robotics Academy: From SciML &amp; Systems Programming to Core Robotics</a> 
+        <div class="sidebar-tools-main">
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+    </div>
+      </div>
+        <div class="mt-2 flex-shrink-0 align-items-center">
+        <div class="sidebar-search">
+        <div id="quarto-search" class="" title="Search"></div>
+        </div>
+        </div>
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./index.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Welcome to Robotics Academy (P1–P4 Zero-Shortcut Transition Guide)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">P1 · Rigid-Body Geometry, Lie Groups &amp; Multibody Dynamics</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./01_p1_rigid_body_lie_groups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Rigid-Body Geometry, Lie Groups, and Tangent-Space Calculus</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./02_p1_kinematics_and_dynamics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Kinematics, Jacobians, Singularities, and Multi-Body / Tire Dynamics</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-2-label">P2 · Feedback Control, Trajectory Optimization &amp; Contact Simulation</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./03_p2_integrators_feedback_lqr.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Numerical Integrator Stability, Real-Robot Delay Identification, and Discrete LQR</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./04_p2_trajopt_mpc_contact.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Trajectory Optimization, Delay-Compensated MPC, MPPI, and Contact Dynamics</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-3-label">P3 · Probabilistic State Estimation, Scan Registration &amp; Factor-Graph SLAM</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./05_p3_bayesian_filters_ekf_pf.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Bayesian Filters, Manifold ES-EKF, Consistency Diagnostics &amp; Real-Bag MCL</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./06_p3_lidar_icp_factor_graphs.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Occupancy Mapping, LiDAR Deskewing, ICP &amp; Factor-Graph SLAM</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-4-label">P4 · Modern C++17 / Eigen3 &amp; Real-Time ROS 2 Closed-Loop Racing</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./07_p4_modern_cpp_eigen.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Modern C++17 / Eigen3 Zero-Allocation Numerical Engines</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./08_p4_ros2_realtime_f1tenth.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">ROS 2 Real-Time Systems, tf2 Dual-Frame Trees &amp; F1TENTH Racing</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-5-label">Assessments &amp; Advanced Roadmap</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./09_homework_and_quizzes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Homework Specifications (HW1–HW4) &amp; Cross-Stage Capstone Exam</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./10_frozen_vault_roadmap.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Deferred Advanced Tracks Roadmap</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-welcome" id="toc-sec-welcome" class="nav-link active" data-scroll-target="#sec-welcome">Welcome to Robotics Academy (P1–P4 Zero-Shortcut Transition Guide)</a>
+  <ul class="collapse">
+  <li><a href="#learning-sequence-strictly-p1---p2---p3---p4" id="toc-learning-sequence-strictly-p1---p2---p3---p4" class="nav-link" data-scroll-target="#learning-sequence-strictly-p1---p2---p3---p4">Learning Sequence: Strictly <code>P1 -&gt; P2 -&gt; P3 -&gt; P4</code></a>
+  <ul class="collapse">
+  <li><a href="#conceptual-bridge-from-apexpinn-rustforge-rl-to-robotics" id="toc-conceptual-bridge-from-apexpinn-rustforge-rl-to-robotics" class="nav-link" data-scroll-target="#conceptual-bridge-from-apexpinn-rustforge-rl-to-robotics">Conceptual Bridge: From <code>ApexPINN</code> &amp; <code>RustForge-RL</code> to Robotics</a></li>
+  </ul></li>
+  <li><a href="#live-audit-of-local-open-resources" id="toc-live-audit-of-local-open-resources" class="nav-link" data-scroll-target="#live-audit-of-local-open-resources">Live Audit of Local Open Resources</a></li>
+  <li><a href="#companion-lecture-videos-recommended-along-each-stage" id="toc-companion-lecture-videos-recommended-along-each-stage" class="nav-link" data-scroll-target="#companion-lecture-videos-recommended-along-each-stage">Companion Lecture Videos (Recommended Along Each Stage)</a></li>
+  <li><a href="#recommended-study-workflow" id="toc-recommended-study-workflow" class="nav-link" data-scroll-target="#recommended-study-workflow">Recommended Study Workflow</a></li>
+  </ul></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<div class="quarto-title-block"><div><h1 class="title">Robotics Academy: From SciML &amp; Systems Programming to Core Robotics</h1><button type="button" class="btn code-tools-button dropdown-toggle" id="quarto-code-tools-menu" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi"></i> Code</button><ul class="dropdown-menu dropdown-menu-end" aria-labelelledby="quarto-code-tools-menu"><li><a id="quarto-show-all-code" class="dropdown-item" href="javascript:void(0)" role="button">Show All Code</a></li><li><a id="quarto-hide-all-code" class="dropdown-item" href="javascript:void(0)" role="button">Hide All Code</a></li><li><hr class="dropdown-divider"></li><li><a id="quarto-view-source" class="dropdown-item" href="javascript:void(0)" role="button">View Source</a></li></ul></div></div>
+<p class="subtitle lead">A strict P1 -&gt; P2 -&gt; P3 -&gt; P4 visual textbook built on open courses, real ROS 2 bags, C++17/Eigen3, and automated assessments</p>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    <div>
+    <div class="quarto-title-meta-heading">Author</div>
+    <div class="quarto-title-meta-contents">
+             <p>Robotics Academy (Built on Lynch &amp; Park / Solà / CMU 16-745 / Barfoot / PRBonn / F1TENTH) </p>
+          </div>
+  </div>
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">December 26, 2026</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="sec-welcome" class="level1 unnumbered">
+<h1 class="unnumbered">Welcome to Robotics Academy (P1–P4 Zero-Shortcut Transition Guide)</h1>
+<p>This interactive Quarto textbook is tailored for an engineer transitioning from <strong>SciML / JAX (<code>ApexPINN</code>)</strong> and <strong>native systems programming (<code>RustForge-RL</code>)</strong> into core robotics—covering rigid-body Lie-group geometry, real-robot system identification, optimal control, probabilistic state estimation, factor-graph SLAM, Modern C++17 / <code>Eigen3</code>, and real-time ROS 2 architecture.</p>
+<p>Every primary open textbook PDF, official course repository, <strong>real Clearpath TurtleBot4 ROS 2 <code>.db3</code> bag</strong>, <strong>Olin College occupancy grid map</strong>, <strong>PRBonn Modern C++17 / <code>Eigen3</code> LiDAR odometry codebase</strong>, and <strong>downscaled F1TENTH <code>Spielberg</code> circuit</strong> has been pulled locally into <code>resources/</code>. Every static plot in this book is computed live at render time from those real datasets and first-principles simulations.</p>
+<div class="bridge-note">
+<p><strong>Why zero shortcuts?</strong> Typical robotics tutorials start by asking you to copy <code>ros2 launch nav2_bringup</code> or call <code>scipy.spatial.transform.Rotation</code>. This curriculum takes the opposite route: <strong>derive every equation from first principles -&gt; validate it in live Python/C++ simulations against real <code>.db3</code> bag telemetry -&gt; break intuition interactively inside browser HTML5 <code>&lt;canvas&gt;</code> sandboxes -&gt; pass 52 self-grading quiz questions and 4 automated homework suites (including strict <code>EIGEN_RUNTIME_NO_MALLOC</code> zero-heap-allocation C++17 checks).</strong></p>
+</div>
+<section id="learning-sequence-strictly-p1---p2---p3---p4" class="level2">
+<h2 class="anchored" data-anchor-id="learning-sequence-strictly-p1---p2---p3---p4">Learning Sequence: Strictly <code>P1 -&gt; P2 -&gt; P3 -&gt; P4</code></h2>
+<pre class="mermaid"><code>flowchart TD
+  subgraph Bg["Your Existing Technical Leverage"]
+    A1["ApexPINN (JAX / Diffrax)&lt;br/&gt;Identifiability · Adjoints · Calibration · Vectorized Rollout"]
+    A2["RustForge-RL (Rust / PyO3)&lt;br/&gt;Ownership · Memory Layout · End-to-End Throughput Benchmarks"]
+  end
+
+  subgraph P1["P1 · Rigid-Body Geometry, Lie Groups &amp; Multibody Dynamics (Ch 1–2)"]
+    P1a["Ch1: SO(2)/SE(2)/SO(3)/SE(3) Lie Groups &amp; Tangent Derivatives"]
+    P1b["Ch2: PoE Kinematics · Singularities · Euler-Lagrange &amp; Pacejka Tires"]
+  end
+
+  subgraph P2["P2 · Feedback Control, Trajectory Optimization &amp; Contact (Ch 3–4)"]
+    P2a["Ch3: Symplectic Integrators · TurtleBot4 SysID · Phase Margin · LQR"]
+    P2b["Ch4: Direct Collocation · iLQR · Delayed MPC · MPPI · Contact LCP"]
+  end
+
+  subgraph P3["P3 · Probabilistic State Estimation &amp; Factor-Graph SLAM (Ch 5–6)"]
+    P3a["Ch5: Error-State EKF · NEES/NIS · Real-Bag ESDF Particle Filter"]
+    P3b["Ch6: Log-Odds Mapping · SVD/Huber ICP · Sparse Factor Graphs"]
+  end
+
+  subgraph P4["P4 · Modern C++17 / Eigen3 &amp; Real-Time ROS 2 Racing (Ch 7–8)"]
+    P4a["Ch7: Rust-&gt;C++17 · Eigen3 Pitfalls · Live Zero-Malloc Benchmark"]
+    P4b["Ch8: DDS QoS · tf2 Trees · Spielberg TTC &amp; Closed-Loop Racing"]
+  end
+
+  Gate["Ch9: HW1–HW4 Automated Tests + 12-Question Capstone Exam"]
+  Vault["Ch10: Deferred Vault (MIT 6.832 / GP-SLAM / MJX / Full Nav2)"]
+
+  A1 --&gt; P1a
+  A1 --&gt; P2b
+  A1 --&gt; P3a
+  A2 --&gt; P4a
+  P1a --&gt; P1b --&gt; P2a --&gt; P2b --&gt; P3a --&gt; P3b --&gt; P4a --&gt; P4b --&gt; Gate --&gt; Vault</code></pre>
+<section id="conceptual-bridge-from-apexpinn-rustforge-rl-to-robotics" class="level3">
+<h3 class="anchored" data-anchor-id="conceptual-bridge-from-apexpinn-rustforge-rl-to-robotics">Conceptual Bridge: From <code>ApexPINN</code> &amp; <code>RustForge-RL</code> to Robotics</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Experience You Already Own</th>
+<th style="text-align: left;">Equivalent Core Robotics Concept</th>
+<th style="text-align: left;">Chapter</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Euclidean latent state <span class="math inline">(h, w) \in \mathbb{R}^2</span> with standard addition</td>
+<td style="text-align: left;">Curved Lie-group manifolds <span class="math inline">SO(3)/SE(3)</span> with <span class="math inline">\oplus / \ominus</span> perturbations and left/right Jacobians</td>
+<td style="text-align: left;">Ch 1</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ApexPINN</code> <code>Tsit5</code> + <code>jump_ts</code> piecewise-smooth knots</td>
+<td style="text-align: left;">Symplectic/RK4 energy conservation and non-smooth contact complementarity (LCP)</td>
+<td style="text-align: left;">Ch 3–4</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>S1</code> synthetic identifiability &amp; Gauss-Newton eigenvalues</td>
+<td style="text-align: left;">System ID, TurtleBot4 dead-time fitting, and sparse Pose-Graph information matrix <span class="math inline">\mathbf{H}</span></td>
+<td style="text-align: left;">Ch 3, 6</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">5-lap stint residual anchoring vs.&nbsp;full-race open-loop drift</td>
+<td style="text-align: left;">Smooth local <code>/odom</code> increments vs.&nbsp;global accumulated drift &amp; loop-closure correction</td>
+<td style="text-align: left;">Ch 5–6</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">CRPS &amp; 90% prediction-interval coverage calibration</td>
+<td style="text-align: left;">Kalman filter consistency checks (<strong>NEES / NIS</strong> <span class="math inline">\chi^2</span> bounds)</td>
+<td style="text-align: left;">Ch 5</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>simulator.py</code> vectorized <code>jax.vmap + lax.scan</code> Monte Carlo rollouts</td>
+<td style="text-align: left;"><strong>50 Hz closed-loop MPPI</strong> sampling optimal control &amp; F1TENTH racing</td>
+<td style="text-align: left;">Ch 4, 8</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>RustForge-RL</code> ownership, zero FFI crossings &amp; native latency benchmarks</td>
+<td style="text-align: left;">Modern C++17 RAII / <code>Eigen3</code> / <code>EIGEN_RUNTIME_NO_MALLOC</code> microsecond kernels</td>
+<td style="text-align: left;">Ch 7–8</td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="live-audit-of-local-open-resources" class="level2">
+<h2 class="anchored" data-anchor-id="live-audit-of-local-open-resources">Live Audit of Local Open Resources</h2>
+<p>The table below is generated dynamically by Python on every <code>quarto render</code>, verifying local PDF digests, repository commits, and real TurtleBot4 <code>.db3</code> bag message counts:</p>
+<div class="cell" data-execution_count="1">
+<details class="code-fold">
+<summary>Show simulation &amp; visualization source</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> hashlib</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> subprocess</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> IPython.display <span class="im">import</span> Markdown, display</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>root <span class="op">=</span> Path(<span class="st">"resources"</span>)</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>books_dir <span class="op">=</span> root <span class="op">/</span> <span class="st">"books"</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>repos_dir <span class="op">=</span> root <span class="op">/</span> <span class="st">"repos"</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>book_specs <span class="op">=</span> [</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"MR.pdf"</span>, <span class="st">"P1"</span>, <span class="st">"Lynch &amp; Park, *Modern Robotics* Preprint"</span>),</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"sola_micro_lie_theory.pdf"</span>, <span class="st">"P1"</span>, <span class="st">"Joan Sola et al., *A micro Lie theory for state estimation in robotics*"</span>),</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"barfoot_ser24.pdf"</span>, <span class="st">"P3"</span>, <span class="st">"Tim Barfoot, *State Estimation for Robotics* (2nd Ed., 2024)"</span>),</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">=</span> [</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 1. Open Textbooks &amp; Tutorial PDFs (`resources/books/`)"</span>,</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Stage | File | Description | Size | SHA-256 (12 hex) |"</span>,</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | :--- | :--- | ---: | :--- |"</span>,</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> fname, stage, desc <span class="kw">in</span> book_specs:</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>    p <span class="op">=</span> books_dir <span class="op">/</span> fname</span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> p.exists():</span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>        mb <span class="op">=</span> p.stat().st_size <span class="op">/</span> (<span class="dv">1024</span> <span class="op">*</span> <span class="dv">1024</span>)</span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>        h <span class="op">=</span> hashlib.sha256(p.read_bytes()).hexdigest()[:<span class="dv">12</span>]</span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `</span><span class="sc">{</span>fname<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>mb<span class="sc">:.2f}</span><span class="ss"> MB | `</span><span class="sc">{</span>h<span class="sc">}</span><span class="ss">` |"</span>)</span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>    <span class="cf">else</span>:</span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `</span><span class="sc">{</span>fname<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | *missing* | `-` |"</span>)</span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>repo_specs <span class="op">=</span> [</span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"ModernRobotics"</span>, <span class="st">"P1"</span>, <span class="st">"Lynch &amp; Park official Python/MATLAB kinematics &amp; dynamics library"</span>),</span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_notebooks"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Optimal Control &amp; RL official lecture notebooks"</span>),</span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW1_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 1"</span>),</span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW2_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 2"</span>),</span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW3_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 3"</span>),</span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW4_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 4"</span>),</span>
+<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"robot_localization"</span>, <span class="st">"P2/P3"</span>, <span class="st">"Olin real TurtleBot4 `.db3` bags + `mac_1st_floor_final` occupancy map"</span>),</span>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"kinematic-icp"</span>, <span class="st">"P4"</span>, <span class="st">"PRBonn (Stachniss/Vizzo) Modern C++17 + Eigen3 LiDAR odometry"</span>),</span>
+<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_gym"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH 1:10 autonomous racing simulation environment"</span>),</span>
+<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_racetracks"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH 20+ downscaled real F1/DTM circuits (including Spielberg)"</span>),</span>
+<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_labs"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH ROS course lab skeletons &amp; LaTeX handouts"</span>),</span>
+<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">+=</span> [</span>
+<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 2. Official Course Repositories &amp; Real-Robot Datasets (`resources/repos/`)"</span>,</span>
+<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Stage | Local Path | Description | Commit |"</span>,</span>
+<span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | :--- | :--- | :--- |"</span>,</span>
+<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-54"><a href="#cb2-54" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> rel, stage, desc <span class="kw">in</span> repo_specs:</span>
+<span id="cb2-55"><a href="#cb2-55" aria-hidden="true" tabindex="-1"></a>    rp <span class="op">=</span> repos_dir <span class="op">/</span> rel</span>
+<span id="cb2-56"><a href="#cb2-56" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (rp <span class="op">/</span> <span class="st">".git"</span>).exists():</span>
+<span id="cb2-57"><a href="#cb2-57" aria-hidden="true" tabindex="-1"></a>        sha <span class="op">=</span> subprocess.check_output(</span>
+<span id="cb2-58"><a href="#cb2-58" aria-hidden="true" tabindex="-1"></a>            [<span class="st">"git"</span>, <span class="st">"-C"</span>, <span class="bu">str</span>(rp), <span class="st">"rev-parse"</span>, <span class="st">"--short"</span>, <span class="st">"HEAD"</span>], text<span class="op">=</span><span class="va">True</span></span>
+<span id="cb2-59"><a href="#cb2-59" aria-hidden="true" tabindex="-1"></a>        ).strip()</span>
+<span id="cb2-60"><a href="#cb2-60" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `resources/repos/</span><span class="sc">{</span>rel<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | `</span><span class="sc">{</span>sha<span class="sc">}</span><span class="ss">` |"</span>)</span>
+<span id="cb2-61"><a href="#cb2-61" aria-hidden="true" tabindex="-1"></a>    <span class="cf">else</span>:</span>
+<span id="cb2-62"><a href="#cb2-62" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `resources/repos/</span><span class="sc">{</span>rel<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | *missing* |"</span>)</span>
+<span id="cb2-63"><a href="#cb2-63" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-64"><a href="#cb2-64" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> robotics_lab.bag_loader <span class="im">import</span> DEFAULT_BAG_TAKE1, DEFAULT_BAG_TAKE2, summarize_bag</span>
+<span id="cb2-65"><a href="#cb2-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-66"><a href="#cb2-66" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">+=</span> [</span>
+<span id="cb2-67"><a href="#cb2-67" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb2-68"><a href="#cb2-68" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 3. Real TurtleBot4 ROS 2 Bags Used in Chapters 3, 5, 6 &amp; HW3"</span>,</span>
+<span id="cb2-69"><a href="#cb2-69" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb2-70"><a href="#cb2-70" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Bag Directory | Duration (s) | Total Messages | Key Topic Counts |"</span>,</span>
+<span id="cb2-71"><a href="#cb2-71" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | ---: | ---: | :--- |"</span>,</span>
+<span id="cb2-72"><a href="#cb2-72" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb2-73"><a href="#cb2-73" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> label, bp <span class="kw">in</span> [(<span class="st">"`macfirst_floor_take_1`"</span>, DEFAULT_BAG_TAKE1), (<span class="st">"`macfirst_floor_take_2`"</span>, DEFAULT_BAG_TAKE2)]:</span>
+<span id="cb2-74"><a href="#cb2-74" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> bp.exists():</span>
+<span id="cb2-75"><a href="#cb2-75" aria-hidden="true" tabindex="-1"></a>        info <span class="op">=</span> summarize_bag(bp)</span>
+<span id="cb2-76"><a href="#cb2-76" aria-hidden="true" tabindex="-1"></a>        top_str <span class="op">=</span> <span class="st">", "</span>.join(</span>
+<span id="cb2-77"><a href="#cb2-77" aria-hidden="true" tabindex="-1"></a>            <span class="ss">f"`</span><span class="sc">{</span>k<span class="sc">}</span><span class="ss">`: </span><span class="sc">{</span>v[<span class="dv">1</span>]<span class="sc">}</span><span class="ss">"</span></span>
+<span id="cb2-78"><a href="#cb2-78" aria-hidden="true" tabindex="-1"></a>            <span class="cf">for</span> k, v <span class="kw">in</span> <span class="bu">sorted</span>(info[<span class="st">"topics"</span>].items())</span>
+<span id="cb2-79"><a href="#cb2-79" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> k <span class="kw">in</span> (<span class="st">"/cmd_vel"</span>, <span class="st">"/odom"</span>, <span class="st">"/scan"</span>)</span>
+<span id="cb2-80"><a href="#cb2-80" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb2-81"><a href="#cb2-81" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| </span><span class="sc">{</span>label<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>info[<span class="st">'duration_s'</span>]<span class="sc">:.1f}</span><span class="ss"> | </span><span class="sc">{</span>info[<span class="st">'message_count'</span>]<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>top_str<span class="sc">}</span><span class="ss"> |"</span>)</span>
+<span id="cb2-82"><a href="#cb2-82" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-83"><a href="#cb2-83" aria-hidden="true" tabindex="-1"></a>display(Markdown(<span class="st">"</span><span class="ch">\n</span><span class="st">"</span>.join(md_lines)))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div id="tbl-resource-audit" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="1">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-resource-audit-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories, and real ROS 2 bags
+</figcaption>
+<div aria-describedby="tbl-resource-audit-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown">
+<section id="open-textbooks-tutorial-pdfs-resourcesbooks" class="level3">
+<h3 class="anchored" data-anchor-id="open-textbooks-tutorial-pdfs-resourcesbooks">1. Open Textbooks &amp; Tutorial PDFs (<code>resources/books/</code>)</h3>
+<table class="cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Stage</th>
+<th style="text-align: left;">File</th>
+<th style="text-align: left;">Description</th>
+<th style="text-align: right;">Size</th>
+<th style="text-align: left;">SHA-256 (12 hex)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><strong>P1</strong></td>
+<td style="text-align: left;"><code>MR.pdf</code></td>
+<td style="text-align: left;">Lynch &amp; Park, <em>Modern Robotics</em> Preprint</td>
+<td style="text-align: right;">6.88 MB</td>
+<td style="text-align: left;"><code>ba8b441e9701</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>P1</strong></td>
+<td style="text-align: left;"><code>sola_micro_lie_theory.pdf</code></td>
+<td style="text-align: left;">Joan Sola et al., <em>A micro Lie theory for state estimation in robotics</em></td>
+<td style="text-align: right;">1.50 MB</td>
+<td style="text-align: left;"><code>93190a60ad5f</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>P3</strong></td>
+<td style="text-align: left;"><code>barfoot_ser24.pdf</code></td>
+<td style="text-align: left;">Tim Barfoot, <em>State Estimation for Robotics</em> (2nd Ed., 2024)</td>
+<td style="text-align: right;">7.73 MB</td>
+<td style="text-align: left;"><code>de055aa36157</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="official-course-repositories-real-robot-datasets-resourcesrepos" class="level3">
+<h3 class="anchored" data-anchor-id="official-course-repositories-real-robot-datasets-resourcesrepos">2. Official Course Repositories &amp; Real-Robot Datasets (<code>resources/repos/</code>)</h3>
+<table class="cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Stage</th>
+<th style="text-align: left;">Local Path</th>
+<th style="text-align: left;">Description</th>
+<th style="text-align: left;">Commit</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><strong>P1</strong></td>
+<td style="text-align: left;"><code>resources/repos/ModernRobotics</code></td>
+<td style="text-align: left;">Lynch &amp; Park official Python/MATLAB kinematics &amp; dynamics library</td>
+<td style="text-align: left;"><code>cbd41fd</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>P2</strong></td>
+<td style="text-align: left;"><code>resources/repos/cmu_16_745_notebooks</code></td>
+<td style="text-align: left;">CMU 16-745 Optimal Control &amp; RL official lecture notebooks</td>
+<td style="text-align: left;"><code>e7c23f6</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>P2</strong></td>
+<td style="text-align: left;"><code>resources/repos/cmu_16_745_hw/HW1_S25</code></td>
+<td style="text-align: left;">CMU 16-745 Spring 2025 Homework 1</td>
+<td style="text-align: left;"><code>03baff8</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>P2</strong></td>
+<td style="text-align: left;"><code>resources/repos/cmu_16_745_hw/HW2_S25</code></td>
+<td style="text-align: left;">CMU 16-745 Spring 2025 Homework 2</td>
+<td style="text-align: left;"><code>ae7459a</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>P2</strong></td>
+<td style="text-align: left;"><code>resources/repos/cmu_16_745_hw/HW3_S25</code></td>
+<td style="text-align: left;">CMU 16-745 Spring 2025 Homework 3</td>
+<td style="text-align: left;"><code>8af0dd7</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>P2</strong></td>
+<td style="text-align: left;"><code>resources/repos/cmu_16_745_hw/HW4_S25</code></td>
+<td style="text-align: left;">CMU 16-745 Spring 2025 Homework 4</td>
+<td style="text-align: left;"><code>a96646e</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>P2/P3</strong></td>
+<td style="text-align: left;"><code>resources/repos/robot_localization</code></td>
+<td style="text-align: left;">Olin real TurtleBot4 <code>.db3</code> bags + <code>mac_1st_floor_final</code> occupancy map</td>
+<td style="text-align: left;"><code>f594d9a</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>P4</strong></td>
+<td style="text-align: left;"><code>resources/repos/kinematic-icp</code></td>
+<td style="text-align: left;">PRBonn (Stachniss/Vizzo) Modern C++17 + Eigen3 LiDAR odometry</td>
+<td style="text-align: left;"><code>d5b513e</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>P4</strong></td>
+<td style="text-align: left;"><code>resources/repos/f1tenth_gym</code></td>
+<td style="text-align: left;">F1TENTH 1:10 autonomous racing simulation environment</td>
+<td style="text-align: left;"><code>4fdb9c7</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>P4</strong></td>
+<td style="text-align: left;"><code>resources/repos/f1tenth_racetracks</code></td>
+<td style="text-align: left;">F1TENTH 20+ downscaled real F1/DTM circuits (including Spielberg)</td>
+<td style="text-align: left;"><code>b95c4ef</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>P4</strong></td>
+<td style="text-align: left;"><code>resources/repos/f1tenth_labs</code></td>
+<td style="text-align: left;">F1TENTH ROS course lab skeletons &amp; LaTeX handouts</td>
+<td style="text-align: left;"><code>1100e4c</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="real-turtlebot4-ros-2-bags-used-in-chapters-3-5-6-hw3" class="level3">
+<h3 class="anchored" data-anchor-id="real-turtlebot4-ros-2-bags-used-in-chapters-3-5-6-hw3">3. Real TurtleBot4 ROS 2 Bags Used in Chapters 3, 5, 6 &amp; HW3</h3>
+<table class="cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Bag Directory</th>
+<th style="text-align: right;">Duration (s)</th>
+<th style="text-align: right;">Total Messages</th>
+<th style="text-align: left;">Key Topic Counts</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>macfirst_floor_take_1</code></td>
+<td style="text-align: right;">92.9</td>
+<td style="text-align: right;">5023</td>
+<td style="text-align: left;"><code>/cmd_vel</code>: 599, <code>/odom</code>: 1849, <code>/scan</code>: 716</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>macfirst_floor_take_2</code></td>
+<td style="text-align: right;">46.2</td>
+<td style="text-align: right;">2425</td>
+<td style="text-align: left;"><code>/cmd_vel</code>: 192, <code>/odom</code>: 920, <code>/scan</code>: 357</td>
+</tr>
+</tbody>
+</table>
+</section>
+</div>
+</div>
+</figure>
+</div>
+</div>
+</section>
+<section id="companion-lecture-videos-recommended-along-each-stage" class="level2">
+<h2 class="anchored" data-anchor-id="companion-lecture-videos-recommended-along-each-stage">Companion Lecture Videos (Recommended Along Each Stage)</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Stage</th>
+<th style="text-align: left;">Video Series</th>
+<th style="text-align: left;">Official Entry</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><strong>P1</strong></td>
+<td style="text-align: left;">Northwestern <em>Modern Robotics</em> video supplements</td>
+<td style="text-align: left;"><a href="https://modernrobotics.northwestern.edu/" class="uri">https://modernrobotics.northwestern.edu/</a></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>P2</strong></td>
+<td style="text-align: left;">CMU 16-745 <em>Optimal Control &amp; RL</em> (Spring 2025)</td>
+<td style="text-align: left;"><a href="https://optimalcontrol.ri.cmu.edu/lectures/" class="uri">https://optimalcontrol.ri.cmu.edu/lectures/</a></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>P3</strong></td>
+<td style="text-align: left;">Cyrill Stachniss <em>SLAM Course</em> (Uni Bonn)</td>
+<td style="text-align: left;">YouTube search <code>Cyrill Stachniss SLAM Course</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>P4</strong></td>
+<td style="text-align: left;">Ignacio Vizzo &amp; Cyrill Stachniss <em>Modern C++</em> (Uni Bonn)</td>
+<td style="text-align: left;">YouTube search <code>Modern C++ Ignacio Vizzo Cyrill Stachniss</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>P4</strong></td>
+<td style="text-align: left;">RoboRacer / F1TENTH Autonomous Racing</td>
+<td style="text-align: left;"><a href="https://roboracer.ai/" class="uri">https://roboracer.ai/</a></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="recommended-study-workflow" class="level2">
+<h2 class="anchored" data-anchor-id="recommended-study-workflow">Recommended Study Workflow</h2>
+<ol type="1">
+<li><p><strong>Work sequentially through Chapters 1–8</strong>: Every core chapter ends with <strong>5 self-grading interactive quiz questions</strong> (score persisted in browser <code>localStorage</code>, full KaTeX derivations on reveal) and includes <strong>1 live HTML5 <code>&lt;canvas&gt;</code> laboratory</strong>—push the sliders until a controller oscillates or a filter diverges before reading the derivation.</p></li>
+<li><p><strong>Use derivation accordions honestly</strong>: Long algebraic steps sit inside native <code>&lt;details&gt;</code> accordions. Attempt three lines on paper before expanding.</p></li>
+<li><p><strong>Pass all four automated homework suites (<code>HW1–HW4</code>)</strong>: All stubs in <code>homework/</code> remain unspoiled <code>TODO</code> skeletons. Full specifications and hints live in <a href="./09_homework_and_quizzes.html">Chapter 9: Homework Specifications &amp; Capstone Exam</a>. Run from the project root:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest homework/hw1_p1_lie_kinematics/test_hw1.py</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest homework/hw2_p2_optimal_control/test_hw2.py</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest homework/hw3_p3_state_estimation_bag/test_hw3.py</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div></li>
+<li><p><strong>Keep Chapter 10 frozen until gated criteria pass</strong>: Only unlock <a href="./10_frozen_vault_roadmap.html">Chapter 10: Deferred Advanced Tracks</a> (MIT 6.832, Continuous-Time GP-SLAM, MuJoCo MJX, full Nav2/Gazebo) after passing <code>HW1–HW4</code> and scoring at least <strong>10 / 12</strong> on the Chapter 9 Capstone Exam.</p></li>
+</ol>
+
+
+<!-- -->
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script>
+(() => {
+  const PAGE_KEY = "robotics_academy_quiz_v1::" + (window.location.pathname.split("/").pop() || "index.html");
+
+  function renderMath(el) {
+    if (typeof window.renderMathInElement === "function") {
+      try {
+        window.renderMathInElement(el, {
+          delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "$", right: "$", display: false },
+            { left: "\\(", right: "\\)", display: false },
+            { left: "\\[", right: "\\]", display: true }
+          ],
+          throwOnError: false
+        });
+      } catch (_err) {
+        // Leave text readable if auto-render is unavailable
+      }
+    }
+  }
+
+  function loadState() {
+    try {
+      return JSON.parse(localStorage.getItem(PAGE_KEY) || "{}");
+    } catch (_err) {
+      return {};
+    }
+  }
+
+  function saveState(state) {
+    try {
+      localStorage.setItem(PAGE_KEY, JSON.stringify(state));
+    } catch (_err) {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+
+  function updateScoreBar(quizzes, state) {
+    const bar = document.getElementById("chapter-quiz-score-bar");
+    if (!bar) return;
+    let correct = 0;
+    let answered = 0;
+    quizzes.forEach((fs) => {
+      const qid = fs.dataset.quizId;
+      const entry = state[qid];
+      if (entry && typeof entry.selected === "number") {
+        answered += 1;
+        if (entry.correct) correct += 1;
+      }
+    });
+    const total = quizzes.length;
+    const textEl = bar.querySelector(".score-text");
+    const progEl = bar.querySelector("progress");
+    if (textEl) {
+      textEl.textContent = `Chapter Quiz Progress: Answered ${answered}/${total} · Correct ${correct}/${total}`;
+    }
+    if (progEl) {
+      progEl.max = Math.max(total, 1);
+      progEl.value = correct;
+    }
+  }
+
+  function gradeQuestion(fs, data, selectedIdx, state, persist) {
+    const qid = fs.dataset.quizId;
+    const optLabels = fs.querySelectorAll("label.quiz-option");
+    optLabels.forEach((lbl) => {
+      lbl.classList.remove("is-correct", "is-wrong");
+    });
+
+    const fb = fs.querySelector(".quiz-feedback");
+    if (selectedIdx === null || Number.isNaN(selectedIdx)) {
+      fb.className = "quiz-feedback show warn";
+      fb.textContent = "Please select an option before checking.";
+      return;
+    }
+
+    const isCorrect = selectedIdx === data.answer;
+    optLabels.forEach((lbl, idx) => {
+      if (idx === data.answer) lbl.classList.add("is-correct");
+      else if (idx === selectedIdx && !isCorrect) lbl.classList.add("is-wrong");
+    });
+
+    const letters = ["A", "B", "C", "D", "E", "F"];
+    let html = isCorrect
+      ? `<strong>✓ Correct (Selected ${letters[selectedIdx]})</strong>: ${data.summary || ""}`
+      : `<strong>✗ Incorrect (You selected ${letters[selectedIdx]}; correct answer is ${letters[data.answer]})</strong>: ${data.summary || ""}`;
+
+    if (Array.isArray(data.explanations) && data.explanations.length > 0) {
+      html += `<ul class="quiz-opt-breakdown">`;
+      data.explanations.forEach((exp, idx) => {
+        const tag = idx === data.answer ? " (Correct)" : "";
+        html += `<li><strong>${letters[idx]}${tag}:</strong> ${exp}</li>`;
+      });
+      html += `</ul>`;
+    }
+
+    fb.className = `quiz-feedback show ${isCorrect ? "pass" : "fail"}`;
+    fb.innerHTML = html;
+    renderMath(fb);
+
+    if (persist) {
+      state[qid] = { selected: selectedIdx, correct: isCorrect };
+      saveState(state);
+    }
+  }
+
+  function initQuizzes() {
+    const quizzes = Array.from(document.querySelectorAll("fieldset.robotics-quiz"));
+    if (quizzes.length === 0) return;
+
+    const state = loadState();
+
+    if (!document.getElementById("chapter-quiz-score-bar")) {
+      const bar = document.createElement("div");
+      bar.id = "chapter-quiz-score-bar";
+      bar.className = "quiz-score-bar";
+      bar.innerHTML = `
+        <div>
+          <span class="score-text">Chapter Quiz Progress: Answered 0/${quizzes.length} · Correct 0/${quizzes.length}</span>
+          &nbsp;<progress max="${quizzes.length}" value="0"></progress>
+        </div>
+        <button type="button" class="lab-btn lab-btn-secondary" id="reset-chapter-quiz-btn">Reset Chapter Quiz</button>
+      `;
+      quizzes[0].parentNode.insertBefore(bar, quizzes[0]);
+      bar.querySelector("#reset-chapter-quiz-btn").addEventListener("click", () => {
+        Object.keys(state).forEach((k) => delete state[k]);
+        saveState(state);
+        quizzes.forEach((fs) => {
+          fs.querySelectorAll('input[type="radio"]').forEach((r) => (r.checked = false));
+          fs.querySelectorAll("label.quiz-option").forEach((l) => l.classList.remove("is-correct", "is-wrong"));
+          const fb = fs.querySelector(".quiz-feedback");
+          if (fb) {
+            fb.className = "quiz-feedback";
+            fb.innerHTML = "";
+          }
+        });
+        updateScoreBar(quizzes, state);
+      });
+    }
+
+    quizzes.forEach((fs, qIndex) => {
+      const qid = fs.dataset.quizId || `q_${qIndex}`;
+      fs.dataset.quizId = qid;
+      const payloadEl = fs.querySelector("script.quiz-data");
+      if (!payloadEl) return;
+      let data;
+      try {
+        data = JSON.parse(payloadEl.textContent);
+      } catch (err) {
+        console.error("Invalid quiz JSON for", qid, err);
+        return;
+      }
+
+      const letters = ["A", "B", "C", "D", "E", "F"];
+      const legend = document.createElement("legend");
+      legend.innerHTML = data.prompt;
+      fs.appendChild(legend);
+
+      const optsDiv = document.createElement("div");
+      optsDiv.className = "quiz-options";
+      data.options.forEach((optText, idx) => {
+        const lbl = document.createElement("label");
+        lbl.className = "quiz-option";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = qid;
+        radio.value = String(idx);
+        const span = document.createElement("span");
+        span.className = "opt-label";
+        span.innerHTML = `<strong>${letters[idx]}.</strong> ${optText}`;
+        lbl.appendChild(radio);
+        lbl.appendChild(span);
+        optsDiv.appendChild(lbl);
+      });
+      fs.appendChild(optsDiv);
+
+      const actions = document.createElement("div");
+      actions.className = "quiz-actions";
+      const submitBtn = document.createElement("button");
+      submitBtn.type = "button";
+      submitBtn.textContent = "Check Answer & Show Derivation";
+      actions.appendChild(submitBtn);
+      fs.appendChild(actions);
+
+      const fb = document.createElement("div");
+      fb.className = "quiz-feedback";
+      fb.setAttribute("aria-live", "polite");
+      fs.appendChild(fb);
+
+      renderMath(fs);
+
+      submitBtn.addEventListener("click", () => {
+        const checked = fs.querySelector(`input[name="${CSS.escape(qid)}"]:checked`);
+        const idx = checked ? parseInt(checked.value, 10) : null;
+        gradeQuestion(fs, data, idx, state, true);
+        updateScoreBar(quizzes, state);
+      });
+
+      if (state[qid] && typeof state[qid].selected === "number") {
+        const radio = fs.querySelector(`input[name="${CSS.escape(qid)}"][value="${state[qid].selected}"]`);
+        if (radio) {
+          radio.checked = true;
+          gradeQuestion(fs, data, state[qid].selected, state, false);
+        }
+      }
+    });
+
+    updateScoreBar(quizzes, state);
+  }
+
+  function initRangeFallbacks() {
+    if (window.CSS && CSS.supports("accent-color", "auto")) return;
+    document.querySelectorAll('input[type="range"]').forEach((slider) => {
+      const sync = () => {
+        const min = parseFloat(slider.min || "0");
+        const max = parseFloat(slider.max || "100");
+        const val = parseFloat(slider.value || "0");
+        const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+        slider.style.setProperty("--progress", `${pct}%`);
+      };
+      sync();
+      slider.addEventListener("input", sync);
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      initQuizzes();
+      initRangeFallbacks();
+    });
+  } else {
+    initQuizzes();
+    initRangeFallbacks();
+  }
+})();
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+    const viewSource = window.document.getElementById('quarto-view-source') ||
+                       window.document.getElementById('quarto-code-tools-source');
+    if (viewSource) {
+      const sourceUrl = viewSource.getAttribute("data-quarto-source-url");
+      viewSource.addEventListener("click", function(e) {
+        if (sourceUrl) {
+          // rstudio viewer pane
+          if (/\bcapabilities=\b/.test(window.location)) {
+            window.open(sourceUrl);
+          } else {
+            window.location.href = sourceUrl;
+          }
+        } else {
+          const modal = new bootstrap.Modal(document.getElementById('quarto-embedded-source-code-modal'));
+          modal.show();
+        }
+        return false;
+      });
+    }
+    function toggleCodeHandler(show) {
+      return function(e) {
+        const cellDetails = window.document.querySelectorAll(".cell details.code-fold");
+        for (let i=0; i<cellDetails.length; i++) {
+          const details = cellDetails[i];
+          if (show) {
+            details.open = true;
+          } else {
+            details.removeAttribute("open");
+          }
+        }
+        const cellCodeDivs = window.document.querySelectorAll(".cell div.sourceCode.cell-code");
+        const fromCls = show ? "hidden" : "unhidden";
+        const toCls = show ? "unhidden" : "hidden";
+        for (let i=0; i<cellCodeDivs.length; i++) {
+          const codeDiv = cellCodeDivs[i];
+          if (codeDiv.classList.contains(fromCls)) {
+            codeDiv.classList.remove(fromCls);
+            codeDiv.classList.add(toCls);
+          } 
+        }
+        return false;
+      }
+    }
+    const hideAllCode = window.document.getElementById("quarto-hide-all-code");
+    if (hideAllCode) {
+      hideAllCode.addEventListener("click", toggleCodeHandler(false));
+    }
+    const showAllCode = window.document.getElementById("quarto-show-all-code");
+    if (showAllCode) {
+      showAllCode.addEventListener("click", toggleCodeHandler(true));
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="./01_p1_rigid_body_lie_groups.html" class="pagination-link" aria-label="Rigid-Body Geometry, Lie Groups, and Tangent-Space Calculus">
+        <span class="nav-page-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Rigid-Body Geometry, Lie Groups, and Tangent-Space Calculus</span></span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu"># Welcome to Robotics Academy (P1–P4 Zero-Shortcut Transition Guide) {#sec-welcome .unnumbered}</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>This interactive Quarto textbook is tailored for an engineer transitioning from **SciML / JAX (`ApexPINN`)** and **native systems programming (`RustForge-RL`)** into core robotics—covering rigid-body Lie-group geometry, real-robot system identification, optimal control, probabilistic state estimation, factor-graph SLAM, Modern C++17 / <span class="in">`Eigen3`</span>, and real-time ROS 2 architecture.</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>Every primary open textbook PDF, official course repository, **real Clearpath TurtleBot4 ROS 2 `.db3` bag**, **Olin College occupancy grid map**, **PRBonn Modern C++17 / `Eigen3` LiDAR odometry codebase**, and **downscaled F1TENTH `Spielberg` circuit** has been pulled locally into <span class="in">`resources/`</span>. Every static plot in this book is computed live at render time from those real datasets and first-principles simulations.</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>::: {.bridge-note}</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>**Why zero shortcuts?**</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>Typical robotics tutorials start by asking you to copy <span class="in">`ros2 launch nav2_bringup`</span> or call <span class="in">`scipy.spatial.transform.Rotation`</span>. This curriculum takes the opposite route: **derive every equation from first principles -&gt; validate it in live Python/C++ simulations against real `.db3` bag telemetry -&gt; break intuition interactively inside browser HTML5 `&lt;canvas&gt;` sandboxes -&gt; pass 52 self-grading quiz questions and 4 automated homework suites (including strict `EIGEN_RUNTIME_NO_MALLOC` zero-heap-allocation C++17 checks).**</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="fu">## Learning Sequence: Strictly `P1 -&gt; P2 -&gt; P3 -&gt; P4`</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a><span class="in">```mermaid</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>flowchart TD</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>  subgraph Bg[<span class="ot">"</span><span class="st">Your Existing Technical Leverage</span><span class="ot">"</span>]</span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>    A1[<span class="ot">"</span><span class="st">ApexPINN (JAX / Diffrax)&lt;br/&gt;Identifiability · Adjoints · Calibration · Vectorized Rollout</span><span class="ot">"</span>]</span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>    A2[<span class="ot">"</span><span class="st">RustForge-RL (Rust / PyO3)&lt;br/&gt;Ownership · Memory Layout · End-to-End Throughput Benchmarks</span><span class="ot">"</span>]</span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>  subgraph P1[<span class="ot">"</span><span class="st">P1 · Rigid-Body Geometry, Lie Groups &amp; Multibody Dynamics (Ch 1–2)</span><span class="ot">"</span>]</span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>    P1a[<span class="ot">"</span><span class="st">Ch1: SO(2)/SE(2)/SO(3)/SE(3) Lie Groups &amp; Tangent Derivatives</span><span class="ot">"</span>]</span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>    P1b[<span class="ot">"</span><span class="st">Ch2: PoE Kinematics · Singularities · Euler-Lagrange &amp; Pacejka Tires</span><span class="ot">"</span>]</span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>  subgraph P2[<span class="ot">"</span><span class="st">P2 · Feedback Control, Trajectory Optimization &amp; Contact (Ch 3–4)</span><span class="ot">"</span>]</span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>    P2a[<span class="ot">"</span><span class="st">Ch3: Symplectic Integrators · TurtleBot4 SysID · Phase Margin · LQR</span><span class="ot">"</span>]</span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a>    P2b[<span class="ot">"</span><span class="st">Ch4: Direct Collocation · iLQR · Delayed MPC · MPPI · Contact LCP</span><span class="ot">"</span>]</span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a>  subgraph P3[<span class="ot">"</span><span class="st">P3 · Probabilistic State Estimation &amp; Factor-Graph SLAM (Ch 5–6)</span><span class="ot">"</span>]</span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>    P3a[<span class="ot">"</span><span class="st">Ch5: Error-State EKF · NEES/NIS · Real-Bag ESDF Particle Filter</span><span class="ot">"</span>]</span>
+<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>    P3b[<span class="ot">"</span><span class="st">Ch6: Log-Odds Mapping · SVD/Huber ICP · Sparse Factor Graphs</span><span class="ot">"</span>]</span>
+<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-36"><a href="#cb4-36" aria-hidden="true" tabindex="-1"></a>  subgraph P4[<span class="ot">"</span><span class="st">P4 · Modern C++17 / Eigen3 &amp; Real-Time ROS 2 Racing (Ch 7–8)</span><span class="ot">"</span>]</span>
+<span id="cb4-37"><a href="#cb4-37" aria-hidden="true" tabindex="-1"></a>    P4a[<span class="ot">"</span><span class="st">Ch7: Rust-&gt;C++17 · Eigen3 Pitfalls · Live Zero-Malloc Benchmark</span><span class="ot">"</span>]</span>
+<span id="cb4-38"><a href="#cb4-38" aria-hidden="true" tabindex="-1"></a>    P4b[<span class="ot">"</span><span class="st">Ch8: DDS QoS · tf2 Trees · Spielberg TTC &amp; Closed-Loop Racing</span><span class="ot">"</span>]</span>
+<span id="cb4-39"><a href="#cb4-39" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-40"><a href="#cb4-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-41"><a href="#cb4-41" aria-hidden="true" tabindex="-1"></a>  Gate[<span class="ot">"</span><span class="st">Ch9: HW1–HW4 Automated Tests + 12-Question Capstone Exam</span><span class="ot">"</span>]</span>
+<span id="cb4-42"><a href="#cb4-42" aria-hidden="true" tabindex="-1"></a>  Vault[<span class="ot">"</span><span class="st">Ch10: Deferred Vault (MIT 6.832 / GP-SLAM / MJX / Full Nav2)</span><span class="ot">"</span>]</span>
+<span id="cb4-43"><a href="#cb4-43" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-44"><a href="#cb4-44" aria-hidden="true" tabindex="-1"></a>  A1 --&gt; P1a</span>
+<span id="cb4-45"><a href="#cb4-45" aria-hidden="true" tabindex="-1"></a>  A1 --&gt; P2b</span>
+<span id="cb4-46"><a href="#cb4-46" aria-hidden="true" tabindex="-1"></a>  A1 --&gt; P3a</span>
+<span id="cb4-47"><a href="#cb4-47" aria-hidden="true" tabindex="-1"></a>  A2 --&gt; P4a</span>
+<span id="cb4-48"><a href="#cb4-48" aria-hidden="true" tabindex="-1"></a>  P1a --&gt; P1b --&gt; P2a --&gt; P2b --&gt; P3a --&gt; P3b --&gt; P4a --&gt; P4b --&gt; Gate --&gt; Vault</span>
+<span id="cb4-49"><a href="#cb4-49" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-50"><a href="#cb4-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-51"><a href="#cb4-51" aria-hidden="true" tabindex="-1"></a><span class="fu">### Conceptual Bridge: From `ApexPINN` &amp; `RustForge-RL` to Robotics</span></span>
+<span id="cb4-52"><a href="#cb4-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-53"><a href="#cb4-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Experience You Already Own <span class="pp">|</span> Equivalent Core Robotics Concept <span class="pp">|</span> Chapter <span class="pp">|</span></span>
+<span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a><span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">|</span></span>
+<span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Euclidean latent state $(h, w) \in \mathbb{R}^2$ with standard addition <span class="pp">|</span> Curved Lie-group manifolds $SO(3)/SE(3)$ with $\oplus / \ominus$ perturbations and left/right Jacobians <span class="pp">|</span> Ch 1 <span class="pp">|</span></span>
+<span id="cb4-56"><a href="#cb4-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ApexPINN`</span> <span class="in">`Tsit5`</span> + <span class="in">`jump_ts`</span> piecewise-smooth knots <span class="pp">|</span> Symplectic/RK4 energy conservation and non-smooth contact complementarity (LCP) <span class="pp">|</span> Ch 3–4 <span class="pp">|</span></span>
+<span id="cb4-57"><a href="#cb4-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`S1`</span> synthetic identifiability &amp; Gauss-Newton eigenvalues <span class="pp">|</span> System ID, TurtleBot4 dead-time fitting, and sparse Pose-Graph information matrix $\mathbf{H}$ <span class="pp">|</span> Ch 3, 6 <span class="pp">|</span></span>
+<span id="cb4-58"><a href="#cb4-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 5-lap stint residual anchoring vs. full-race open-loop drift <span class="pp">|</span> Smooth local <span class="in">`/odom`</span> increments vs. global accumulated drift &amp; loop-closure correction <span class="pp">|</span> Ch 5–6 <span class="pp">|</span></span>
+<span id="cb4-59"><a href="#cb4-59" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> CRPS &amp; 90% prediction-interval coverage calibration <span class="pp">|</span> Kalman filter consistency checks (**NEES / NIS** $\chi^2$ bounds) <span class="pp">|</span> Ch 5 <span class="pp">|</span></span>
+<span id="cb4-60"><a href="#cb4-60" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`simulator.py`</span> vectorized <span class="in">`jax.vmap + lax.scan`</span> Monte Carlo rollouts <span class="pp">|</span> **50 Hz closed-loop MPPI** sampling optimal control &amp; F1TENTH racing <span class="pp">|</span> Ch 4, 8 <span class="pp">|</span></span>
+<span id="cb4-61"><a href="#cb4-61" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`RustForge-RL`</span> ownership, zero FFI crossings &amp; native latency benchmarks <span class="pp">|</span> Modern C++17 RAII / <span class="in">`Eigen3`</span> / <span class="in">`EIGEN_RUNTIME_NO_MALLOC`</span> microsecond kernels <span class="pp">|</span> Ch 7–8 <span class="pp">|</span></span>
+<span id="cb4-62"><a href="#cb4-62" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-63"><a href="#cb4-63" aria-hidden="true" tabindex="-1"></a><span class="fu">## Live Audit of Local Open Resources</span></span>
+<span id="cb4-64"><a href="#cb4-64" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-65"><a href="#cb4-65" aria-hidden="true" tabindex="-1"></a>The table below is generated dynamically by Python on every <span class="in">`quarto render`</span>, verifying local PDF digests, repository commits, and real TurtleBot4 <span class="in">`.db3`</span> bag message counts:</span>
+<span id="cb4-66"><a href="#cb4-66" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-69"><a href="#cb4-69" aria-hidden="true" tabindex="-1"></a><span class="in">```{python}</span></span>
+<span id="cb4-70"><a href="#cb4-70" aria-hidden="true" tabindex="-1"></a><span class="co">#| label: tbl-resource-audit</span></span>
+<span id="cb4-71"><a href="#cb4-71" aria-hidden="true" tabindex="-1"></a><span class="co">#| tbl-cap: "Live verification table of locally fetched open PDFs, repositories, and real ROS 2 bags"</span></span>
+<span id="cb4-72"><a href="#cb4-72" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> hashlib</span>
+<span id="cb4-73"><a href="#cb4-73" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> subprocess</span>
+<span id="cb4-74"><a href="#cb4-74" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb4-75"><a href="#cb4-75" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> IPython.display <span class="im">import</span> Markdown, display</span>
+<span id="cb4-76"><a href="#cb4-76" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-77"><a href="#cb4-77" aria-hidden="true" tabindex="-1"></a>root <span class="op">=</span> Path(<span class="st">"resources"</span>)</span>
+<span id="cb4-78"><a href="#cb4-78" aria-hidden="true" tabindex="-1"></a>books_dir <span class="op">=</span> root <span class="op">/</span> <span class="st">"books"</span></span>
+<span id="cb4-79"><a href="#cb4-79" aria-hidden="true" tabindex="-1"></a>repos_dir <span class="op">=</span> root <span class="op">/</span> <span class="st">"repos"</span></span>
+<span id="cb4-80"><a href="#cb4-80" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-81"><a href="#cb4-81" aria-hidden="true" tabindex="-1"></a>book_specs <span class="op">=</span> [</span>
+<span id="cb4-82"><a href="#cb4-82" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"MR.pdf"</span>, <span class="st">"P1"</span>, <span class="st">"Lynch &amp; Park, *Modern Robotics* Preprint"</span>),</span>
+<span id="cb4-83"><a href="#cb4-83" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"sola_micro_lie_theory.pdf"</span>, <span class="st">"P1"</span>, <span class="st">"Joan Sola et al., *A micro Lie theory for state estimation in robotics*"</span>),</span>
+<span id="cb4-84"><a href="#cb4-84" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"barfoot_ser24.pdf"</span>, <span class="st">"P3"</span>, <span class="st">"Tim Barfoot, *State Estimation for Robotics* (2nd Ed., 2024)"</span>),</span>
+<span id="cb4-85"><a href="#cb4-85" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-86"><a href="#cb4-86" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-87"><a href="#cb4-87" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">=</span> [</span>
+<span id="cb4-88"><a href="#cb4-88" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 1. Open Textbooks &amp; Tutorial PDFs (`resources/books/`)"</span>,</span>
+<span id="cb4-89"><a href="#cb4-89" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-90"><a href="#cb4-90" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Stage | File | Description | Size | SHA-256 (12 hex) |"</span>,</span>
+<span id="cb4-91"><a href="#cb4-91" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | :--- | :--- | ---: | :--- |"</span>,</span>
+<span id="cb4-92"><a href="#cb4-92" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-93"><a href="#cb4-93" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-94"><a href="#cb4-94" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> fname, stage, desc <span class="kw">in</span> book_specs:</span>
+<span id="cb4-95"><a href="#cb4-95" aria-hidden="true" tabindex="-1"></a>    p <span class="op">=</span> books_dir <span class="op">/</span> fname</span>
+<span id="cb4-96"><a href="#cb4-96" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> p.exists():</span>
+<span id="cb4-97"><a href="#cb4-97" aria-hidden="true" tabindex="-1"></a>        mb <span class="op">=</span> p.stat().st_size <span class="op">/</span> (<span class="dv">1024</span> <span class="op">*</span> <span class="dv">1024</span>)</span>
+<span id="cb4-98"><a href="#cb4-98" aria-hidden="true" tabindex="-1"></a>        h <span class="op">=</span> hashlib.sha256(p.read_bytes()).hexdigest()[:<span class="dv">12</span>]</span>
+<span id="cb4-99"><a href="#cb4-99" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `</span><span class="sc">{</span>fname<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>mb<span class="sc">:.2f}</span><span class="ss"> MB | `</span><span class="sc">{</span>h<span class="sc">}</span><span class="ss">` |"</span>)</span>
+<span id="cb4-100"><a href="#cb4-100" aria-hidden="true" tabindex="-1"></a>    <span class="cf">else</span>:</span>
+<span id="cb4-101"><a href="#cb4-101" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `</span><span class="sc">{</span>fname<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | *missing* | `-` |"</span>)</span>
+<span id="cb4-102"><a href="#cb4-102" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-103"><a href="#cb4-103" aria-hidden="true" tabindex="-1"></a>repo_specs <span class="op">=</span> [</span>
+<span id="cb4-104"><a href="#cb4-104" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"ModernRobotics"</span>, <span class="st">"P1"</span>, <span class="st">"Lynch &amp; Park official Python/MATLAB kinematics &amp; dynamics library"</span>),</span>
+<span id="cb4-105"><a href="#cb4-105" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_notebooks"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Optimal Control &amp; RL official lecture notebooks"</span>),</span>
+<span id="cb4-106"><a href="#cb4-106" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW1_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 1"</span>),</span>
+<span id="cb4-107"><a href="#cb4-107" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW2_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 2"</span>),</span>
+<span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW3_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 3"</span>),</span>
+<span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW4_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 4"</span>),</span>
+<span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"robot_localization"</span>, <span class="st">"P2/P3"</span>, <span class="st">"Olin real TurtleBot4 `.db3` bags + `mac_1st_floor_final` occupancy map"</span>),</span>
+<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"kinematic-icp"</span>, <span class="st">"P4"</span>, <span class="st">"PRBonn (Stachniss/Vizzo) Modern C++17 + Eigen3 LiDAR odometry"</span>),</span>
+<span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_gym"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH 1:10 autonomous racing simulation environment"</span>),</span>
+<span id="cb4-113"><a href="#cb4-113" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_racetracks"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH 20+ downscaled real F1/DTM circuits (including Spielberg)"</span>),</span>
+<span id="cb4-114"><a href="#cb4-114" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_labs"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH ROS course lab skeletons &amp; LaTeX handouts"</span>),</span>
+<span id="cb4-115"><a href="#cb4-115" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-116"><a href="#cb4-116" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-117"><a href="#cb4-117" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">+=</span> [</span>
+<span id="cb4-118"><a href="#cb4-118" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-119"><a href="#cb4-119" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 2. Official Course Repositories &amp; Real-Robot Datasets (`resources/repos/`)"</span>,</span>
+<span id="cb4-120"><a href="#cb4-120" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-121"><a href="#cb4-121" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Stage | Local Path | Description | Commit |"</span>,</span>
+<span id="cb4-122"><a href="#cb4-122" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | :--- | :--- | :--- |"</span>,</span>
+<span id="cb4-123"><a href="#cb4-123" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-124"><a href="#cb4-124" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> rel, stage, desc <span class="kw">in</span> repo_specs:</span>
+<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a>    rp <span class="op">=</span> repos_dir <span class="op">/</span> rel</span>
+<span id="cb4-127"><a href="#cb4-127" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (rp <span class="op">/</span> <span class="st">".git"</span>).exists():</span>
+<span id="cb4-128"><a href="#cb4-128" aria-hidden="true" tabindex="-1"></a>        sha <span class="op">=</span> subprocess.check_output(</span>
+<span id="cb4-129"><a href="#cb4-129" aria-hidden="true" tabindex="-1"></a>            [<span class="st">"git"</span>, <span class="st">"-C"</span>, <span class="bu">str</span>(rp), <span class="st">"rev-parse"</span>, <span class="st">"--short"</span>, <span class="st">"HEAD"</span>], text<span class="op">=</span><span class="va">True</span></span>
+<span id="cb4-130"><a href="#cb4-130" aria-hidden="true" tabindex="-1"></a>        ).strip()</span>
+<span id="cb4-131"><a href="#cb4-131" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `resources/repos/</span><span class="sc">{</span>rel<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | `</span><span class="sc">{</span>sha<span class="sc">}</span><span class="ss">` |"</span>)</span>
+<span id="cb4-132"><a href="#cb4-132" aria-hidden="true" tabindex="-1"></a>    <span class="cf">else</span>:</span>
+<span id="cb4-133"><a href="#cb4-133" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `resources/repos/</span><span class="sc">{</span>rel<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | *missing* |"</span>)</span>
+<span id="cb4-134"><a href="#cb4-134" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-135"><a href="#cb4-135" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> robotics_lab.bag_loader <span class="im">import</span> DEFAULT_BAG_TAKE1, DEFAULT_BAG_TAKE2, summarize_bag</span>
+<span id="cb4-136"><a href="#cb4-136" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-137"><a href="#cb4-137" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">+=</span> [</span>
+<span id="cb4-138"><a href="#cb4-138" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-139"><a href="#cb4-139" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 3. Real TurtleBot4 ROS 2 Bags Used in Chapters 3, 5, 6 &amp; HW3"</span>,</span>
+<span id="cb4-140"><a href="#cb4-140" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-141"><a href="#cb4-141" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Bag Directory | Duration (s) | Total Messages | Key Topic Counts |"</span>,</span>
+<span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | ---: | ---: | :--- |"</span>,</span>
+<span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> label, bp <span class="kw">in</span> [(<span class="st">"`macfirst_floor_take_1`"</span>, DEFAULT_BAG_TAKE1), (<span class="st">"`macfirst_floor_take_2`"</span>, DEFAULT_BAG_TAKE2)]:</span>
+<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> bp.exists():</span>
+<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a>        info <span class="op">=</span> summarize_bag(bp)</span>
+<span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a>        top_str <span class="op">=</span> <span class="st">", "</span>.join(</span>
+<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a>            <span class="ss">f"`</span><span class="sc">{</span>k<span class="sc">}</span><span class="ss">`: </span><span class="sc">{</span>v[<span class="dv">1</span>]<span class="sc">}</span><span class="ss">"</span></span>
+<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a>            <span class="cf">for</span> k, v <span class="kw">in</span> <span class="bu">sorted</span>(info[<span class="st">"topics"</span>].items())</span>
+<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> k <span class="kw">in</span> (<span class="st">"/cmd_vel"</span>, <span class="st">"/odom"</span>, <span class="st">"/scan"</span>)</span>
+<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| </span><span class="sc">{</span>label<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>info[<span class="st">'duration_s'</span>]<span class="sc">:.1f}</span><span class="ss"> | </span><span class="sc">{</span>info[<span class="st">'message_count'</span>]<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>top_str<span class="sc">}</span><span class="ss"> |"</span>)</span>
+<span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a>display(Markdown(<span class="st">"</span><span class="ch">\n</span><span class="st">"</span>.join(md_lines)))</span>
+<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a><span class="fu">## Companion Lecture Videos (Recommended Along Each Stage)</span></span>
+<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Stage <span class="pp">|</span> Video Series <span class="pp">|</span> Official Entry <span class="pp">|</span></span>
+<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a><span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">|</span></span>
+<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P1** <span class="pp">|</span> Northwestern *Modern Robotics* video supplements <span class="pp">|</span> <span class="ot">&lt;https://modernrobotics.northwestern.edu/&gt;</span> <span class="pp">|</span></span>
+<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P2** <span class="pp">|</span> CMU 16-745 *Optimal Control &amp; RL* (Spring 2025) <span class="pp">|</span> <span class="ot">&lt;https://optimalcontrol.ri.cmu.edu/lectures/&gt;</span> <span class="pp">|</span></span>
+<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P3** <span class="pp">|</span> Cyrill Stachniss *SLAM Course* (Uni Bonn) <span class="pp">|</span> YouTube search <span class="in">`Cyrill Stachniss SLAM Course`</span> <span class="pp">|</span></span>
+<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P4** <span class="pp">|</span> Ignacio Vizzo &amp; Cyrill Stachniss *Modern C++* (Uni Bonn) <span class="pp">|</span> YouTube search <span class="in">`Modern C++ Ignacio Vizzo Cyrill Stachniss`</span> <span class="pp">|</span></span>
+<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P4** <span class="pp">|</span> RoboRacer / F1TENTH Autonomous Racing <span class="pp">|</span> <span class="ot">&lt;https://roboracer.ai/&gt;</span> <span class="pp">|</span></span>
+<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a><span class="fu">## Recommended Study Workflow</span></span>
+<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Work sequentially through Chapters 1–8**: Every core chapter ends with **5 self-grading interactive quiz questions** (score persisted in browser `localStorage`, full KaTeX derivations on reveal) and includes **1 live HTML5 `&lt;canvas&gt;` laboratory**—push the sliders until a controller oscillates or a filter diverges before reading the derivation.</span>
+<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Use derivation accordions honestly**: Long algebraic steps sit inside native <span class="in">`&lt;details&gt;`</span> accordions. Attempt three lines on paper before expanding.</span>
+<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Pass all four automated homework suites (`HW1–HW4`)**: All stubs in <span class="in">`homework/`</span> remain unspoiled <span class="in">`TODO`</span> skeletons. Full specifications and hints live in <span class="co">[</span><span class="ot">Chapter 9: Homework Specifications &amp; Capstone Exam</span><span class="co">](09_homework_and_quizzes.qmd)</span>. Run from the project root:</span>
+<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a>   <span class="in">```bash</span></span>
+<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw1_p1_lie_kinematics/test_hw1.py</span>
+<span id="cb4-174"><a href="#cb4-174" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw2_p2_optimal_control/test_hw2.py</span>
+<span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw3_p3_state_estimation_bag/test_hw3.py</span>
+<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py</span>
+<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a>   <span class="in">```</span></span>
+<span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>**Keep Chapter 10 frozen until gated criteria pass**: Only unlock [Chapter 10: Deferred Advanced Tracks](10_frozen_vault_roadmap.qmd) (MIT 6.832, Continuous-Time GP-SLAM, MuJoCo MJX, full Nav2/Gazebo) after passing `HW1–HW4` and scoring at least **10 / 12** on the Chapter 9 Capstone Exam.</span>
+</code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+</div></div></div></div></div>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

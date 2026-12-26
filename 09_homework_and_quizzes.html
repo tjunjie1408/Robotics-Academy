@@ -1,0 +1,2060 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.10">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>9&nbsp; Homework Specifications (HW1–HW4) &amp; Cross-Stage Capstone Exam – Robotics Academy: From SciML &amp; Systems Programming to Core Robotics</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="site_libs/quarto-nav/headroom.min.js"></script>
+<script src="site_libs/clipboard/clipboard.min.js"></script>
+<script src="site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="site_libs/quarto-search/fuse.min.js"></script>
+<script src="site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="./">
+<link href="./10_frozen_vault_roadmap.html" rel="next">
+<link href="./08_p4_ros2_realtime_f1tenth.html" rel="prev">
+<script src="site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="site_libs/quarto-html/popper.min.js"></script>
+<script src="site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="site_libs/quarto-html/anchor.min.js"></script>
+<link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-76fa0636f8f0471db87466b1bb44c0ae.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="site_libs/bootstrap/bootstrap-b417c784ba0b1987478d48c30c8130de.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-75675263c98d62abc1d190f549165167.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-b417c784ba0b1987478d48c30c8130de.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script defer="" src="assets/katex/contrib/auto-render.min.js"></script>
+
+  <script>window.backupDefine = window.define; window.define = undefined;</script><script src="assets/katex/katex.min.js"></script>
+  <script>document.addEventListener("DOMContentLoaded", function () {
+ var mathElements = document.getElementsByClassName("math");
+ var macros = [];
+ for (var i = 0; i < mathElements.length; i++) {
+  var texText = mathElements[i].firstChild;
+  if (mathElements[i].tagName == "SPAN") {
+   katex.render(texText.data, mathElements[i], {
+    displayMode: mathElements[i].classList.contains('display'),
+    throwOnError: false,
+    macros: macros,
+    fleqn: false
+   });
+}}});
+  </script>
+  <script>window.define = window.backupDefine; window.backupDefine = undefined;</script><link rel="stylesheet" href="assets/katex/katex.min.css">
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="styles.css">
+</head>
+
+<body class="nav-sidebar floating quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./09_homework_and_quizzes.html">Assessments &amp; Advanced Roadmap</a></li><li class="breadcrumb-item"><a href="./09_homework_and_quizzes.html"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Homework Specifications (HW1–HW4) &amp; Cross-Stage Capstone Exam</span></a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto" aria-label="Site">
+    <div class="pt-lg-2 mt-2 text-left sidebar-header">
+    <div class="sidebar-title mb-0 py-0">
+      <a href="./">Robotics Academy: From SciML &amp; Systems Programming to Core Robotics</a> 
+        <div class="sidebar-tools-main">
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+    </div>
+      </div>
+        <div class="mt-2 flex-shrink-0 align-items-center">
+        <div class="sidebar-search">
+        <div id="quarto-search" class="" title="Search"></div>
+        </div>
+        </div>
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Welcome to Robotics Academy (P1–P4 Zero-Shortcut Transition Guide)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">P1 · Rigid-Body Geometry, Lie Groups &amp; Multibody Dynamics</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./01_p1_rigid_body_lie_groups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Rigid-Body Geometry, Lie Groups, and Tangent-Space Calculus</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./02_p1_kinematics_and_dynamics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Kinematics, Jacobians, Singularities, and Multi-Body / Tire Dynamics</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-2-label">P2 · Feedback Control, Trajectory Optimization &amp; Contact Simulation</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./03_p2_integrators_feedback_lqr.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Numerical Integrator Stability, Real-Robot Delay Identification, and Discrete LQR</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./04_p2_trajopt_mpc_contact.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Trajectory Optimization, Delay-Compensated MPC, MPPI, and Contact Dynamics</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-3-label">P3 · Probabilistic State Estimation, Scan Registration &amp; Factor-Graph SLAM</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./05_p3_bayesian_filters_ekf_pf.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Bayesian Filters, Manifold ES-EKF, Consistency Diagnostics &amp; Real-Bag MCL</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./06_p3_lidar_icp_factor_graphs.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Occupancy Mapping, LiDAR Deskewing, ICP &amp; Factor-Graph SLAM</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-4-label">P4 · Modern C++17 / Eigen3 &amp; Real-Time ROS 2 Closed-Loop Racing</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./07_p4_modern_cpp_eigen.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Modern C++17 / Eigen3 Zero-Allocation Numerical Engines</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./08_p4_ros2_realtime_f1tenth.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">ROS 2 Real-Time Systems, tf2 Dual-Frame Trees &amp; F1TENTH Racing</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-5-label">Assessments &amp; Advanced Roadmap</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./09_homework_and_quizzes.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Homework Specifications (HW1–HW4) &amp; Cross-Stage Capstone Exam</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./10_frozen_vault_roadmap.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Deferred Advanced Tracks Roadmap</span></span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#automated-homework-overview" id="toc-automated-homework-overview" class="nav-link active" data-scroll-target="#automated-homework-overview"><span class="header-section-number">9.1</span> 1. Automated Homework Overview</a></li>
+  <li><a href="#hw1-lie-group-explog-maps-poe-forward-kinematics-damped-least-squares-ik" id="toc-hw1-lie-group-explog-maps-poe-forward-kinematics-damped-least-squares-ik" class="nav-link" data-scroll-target="#hw1-lie-group-explog-maps-poe-forward-kinematics-damped-least-squares-ik"><span class="header-section-number">9.2</span> HW1: Lie-Group Exp/Log Maps, PoE Forward Kinematics &amp; Damped Least-Squares IK</a></li>
+  <li><a href="#hw2-rk4-integrator-discrete-lqr-delay-predictor-mppi-step" id="toc-hw2-rk4-integrator-discrete-lqr-delay-predictor-mppi-step" class="nav-link" data-scroll-target="#hw2-rk4-integrator-discrete-lqr-delay-predictor-mppi-step"><span class="header-section-number">9.3</span> HW2: RK4 Integrator, Discrete LQR, Delay Predictor &amp; MPPI Step</a></li>
+  <li><a href="#hw3-nees-consistency-real-turtlebot4-bag-particle-filter-core" id="toc-hw3-nees-consistency-real-turtlebot4-bag-particle-filter-core" class="nav-link" data-scroll-target="#hw3-nees-consistency-real-turtlebot4-bag-particle-filter-core"><span class="header-section-number">9.4</span> HW3: NEES Consistency &amp; Real TurtleBot4 Bag Particle-Filter Core</a></li>
+  <li><a href="#hw4-modern-c17-eigen3-zero-allocation-racing-core" id="toc-hw4-modern-c17-eigen3-zero-allocation-racing-core" class="nav-link" data-scroll-target="#hw4-modern-c17-eigen3-zero-allocation-racing-core"><span class="header-section-number">9.5</span> HW4: Modern C++17 + <code>Eigen3</code> Zero-Allocation Racing Core</a></li>
+  <li><a href="#cross-stage-capstone-exam-12-questions-p1p4" id="toc-cross-stage-capstone-exam-12-questions-p1p4" class="nav-link" data-scroll-target="#cross-stage-capstone-exam-12-questions-p1p4"><span class="header-section-number">9.6</span> 2. Cross-Stage Capstone Exam (12 Questions · P1–P4)</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./09_homework_and_quizzes.html">Assessments &amp; Advanced Roadmap</a></li><li class="breadcrumb-item"><a href="./09_homework_and_quizzes.html"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Homework Specifications (HW1–HW4) &amp; Cross-Stage Capstone Exam</span></a></li></ol></nav>
+<div class="quarto-title">
+<div class="quarto-title-block"><div><h1 class="title"><span id="sec-homework-capstone" class="quarto-section-identifier"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Homework Specifications (HW1–HW4) &amp; Cross-Stage Capstone Exam</span></span></h1><button type="button" class="btn code-tools-button" id="quarto-code-tools-source"><i class="bi"></i> Code</button></div></div>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>This chapter consolidates the <strong>four automated homework specifications for P1–P4</strong> (all <code>student_todo.*</code> files remain clean, unspoiled <code>TODO</code> skeletons) alongside a <strong>12-question Cross-Stage Capstone Exam</strong> covering every failure mode from Lie-group geometry and TurtleBot4 actuator delay to real-bag particle filtering, <code>Eigen3</code> zero-allocation loops, and ROS 2 <code>tf2</code> architecture.</p>
+<section id="automated-homework-overview" class="level2" data-number="9.1">
+<h2 data-number="9.1" class="anchored" data-anchor-id="automated-homework-overview"><span class="header-section-number">9.1</span> 1. Automated Homework Overview</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Homework</th>
+<th style="text-align: left;">Stage</th>
+<th style="text-align: left;">Target File to Edit</th>
+<th style="text-align: left;">Stack / Dependencies</th>
+<th style="text-align: left;">Test Command</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><strong>HW1</strong></td>
+<td style="text-align: left;">P1</td>
+<td style="text-align: left;"><code>homework/hw1_p1_lie_kinematics/student_todo.py</code></td>
+<td style="text-align: left;">Python / NumPy</td>
+<td style="text-align: left;"><code>uv run pytest homework/hw1_p1_lie_kinematics/test_hw1.py</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>HW2</strong></td>
+<td style="text-align: left;">P2</td>
+<td style="text-align: left;"><code>homework/hw2_p2_optimal_control/student_todo.py</code></td>
+<td style="text-align: left;">Python / NumPy</td>
+<td style="text-align: left;"><code>uv run pytest homework/hw2_p2_optimal_control/test_hw2.py</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><strong>HW3</strong></td>
+<td style="text-align: left;">P3</td>
+<td style="text-align: left;"><code>homework/hw3_p3_state_estimation_bag/student_todo.py</code></td>
+<td style="text-align: left;">Python / SciPy / Real ROS 2 Bag</td>
+<td style="text-align: left;"><code>uv run pytest homework/hw3_p3_state_estimation_bag/test_hw3.py</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>HW4</strong></td>
+<td style="text-align: left;">P4</td>
+<td style="text-align: left;"><code>homework/hw4_p4_cpp_eigen_racing/include/student_todo.hpp</code></td>
+<td style="text-align: left;">Modern C++17 / <code>Eigen3</code> / <code>CMake</code></td>
+<td style="text-align: left;"><code>uv run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py</code></td>
+</tr>
+</tbody>
+</table>
+<hr>
+</section>
+<section id="hw1-lie-group-explog-maps-poe-forward-kinematics-damped-least-squares-ik" class="level2" data-number="9.2">
+<h2 data-number="9.2" class="anchored" data-anchor-id="hw1-lie-group-explog-maps-poe-forward-kinematics-damped-least-squares-ik"><span class="header-section-number">9.2</span> HW1: Lie-Group Exp/Log Maps, PoE Forward Kinematics &amp; Damped Least-Squares IK</h2>
+<ul>
+<li><strong>Local reading pointers</strong>: <code>resources/books/MR.pdf</code> (Ch 3–6), <code>resources/books/sola_micro_lie_theory.pdf</code> (§2–§4), <code>resources/repos/ModernRobotics</code>.</li>
+<li><strong>Implement 5 functions</strong> in <code>homework/hw1_p1_lie_kinematics/student_todo.py</code>:
+<ol type="1">
+<li><code>so3_exp(omega)</code>: Rodrigues’ formula with second-order Taylor fallback for <span class="math inline">\|\boldsymbol{\omega}\| &lt; 10^{-8}</span>, ensuring <span class="math inline">\mathbf{R}^\top \mathbf{R} = \mathbf{I}</span> and <span class="math inline">\det(\mathbf{R}) = +1</span>.</li>
+<li><code>so3_log(R)</code>: Matrix logarithm handling both the small-angle branch (<span class="math inline">\theta \approx 0</span>) and the <strong><span class="math inline">\theta \approx \pi</span> diagonal extraction branch</strong> without division by zero.</li>
+<li><code>se3_exp(xi)</code>: Twist convention <span class="math inline">\boldsymbol{\xi} = [\boldsymbol{\omega}^\top, \mathbf{v}^\top]^\top \in \mathbb{R}^6</span>, computing translation via the left Jacobian <span class="math inline">\mathbf{p} = \mathbf{J}_l(\boldsymbol{\omega})\mathbf{v}</span>.</li>
+<li><code>poe_forward_kinematics(M, S_list, q)</code>: Space-frame Product of Exponentials <span class="math inline">\mathbf{T}(\mathbf{q}) = e^{[\mathcal{S}_1]q_1}\cdots e^{[\mathcal{S}_n]q_n}\mathbf{M}</span> (with <code>S_list</code> shape <code>(6, n)</code> matching <code>ModernRobotics.FKinSpace</code>).</li>
+<li><code>damped_least_squares_ik(M, S_list, T_target, q_init, damping, max_iters, tol)</code>: Levenberg–Marquardt update <span class="math inline">\Delta\mathbf{q} = \mathbf{J}^\top(\mathbf{J}\mathbf{J}^\top + \lambda^2 \mathbf{I})^{-1}\mathcal{V}</span>, remaining bounded and convergent even near kinematic singularities.</li>
+</ol></li>
+<li><strong>Grading criteria</strong>: orthogonality residual <span class="math inline">&lt; 10^{-10}</span>; exact <code>so3_log(so3_exp(w))</code> round-trip at <span class="math inline">\theta = 10^{-10}</span>, random angles, and <span class="math inline">\theta = \pi</span>; exact match against <code>scipy.linalg.expm</code> and <code>modern_robotics.FKinSpace</code>; bounded step norms near singularities.</li>
+</ul>
+<hr>
+</section>
+<section id="hw2-rk4-integrator-discrete-lqr-delay-predictor-mppi-step" class="level2" data-number="9.3">
+<h2 data-number="9.3" class="anchored" data-anchor-id="hw2-rk4-integrator-discrete-lqr-delay-predictor-mppi-step"><span class="header-section-number">9.3</span> HW2: RK4 Integrator, Discrete LQR, Delay Predictor &amp; MPPI Step</h2>
+<ul>
+<li><strong>Local reading pointers</strong>: <code>resources/repos/cmu_16_745_notebooks</code>, <code>resources/repos/cmu_16_745_hw/HW1_S25</code>–<code>HW3_S25</code>.</li>
+<li><strong>Implement 4 functions</strong> in <code>homework/hw2_p2_optimal_control/student_todo.py</code>:
+<ol type="1">
+<li><code>rk4_step(f, x, u, dt)</code>: Classical fourth-order Runge–Kutta step keeping 500-step undamped pendulum energy drift below <span class="math inline">10^{-4}</span>.</li>
+<li><code>solve_discrete_lqr(A, B, Q, R, max_iters=500, tol=1e-9)</code>: Backward Discrete Algebraic Riccati Equation (DARE) iteration returning <code>(K, P)</code> with <span class="math inline">\mathbf{u} = -\mathbf{K}\mathbf{x}</span> and closed-loop spectral radius <span class="math inline">\max|\lambda(\mathbf{A}-\mathbf{B}\mathbf{K})| &lt; 1</span>.</li>
+<li><code>delay_compensated_state_predictor(f, x_meas, u_history, dt)</code>: Rolls a delayed measurement <span class="math inline">\mathbf{x}(t - t_d)</span> forward across queued in-flight actions <code>u_history</code> (oldest to newest) using <code>rk4_step</code> to estimate current state <span class="math inline">\hat{\mathbf{x}}(t)</span>.</li>
+<li><code>mppi_control_step(rollout_cost_fn, u_nominal, noise_sigma, temperature, n_samples, rng)</code>: Importance-sampling update using <span class="math inline">w_k \propto \exp(-(J_k - J_{\min})/\lambda)</span> (subtracting <span class="math inline">J_{\min}</span> is mandatory to prevent underflow/<code>NaN</code>!), returning <code>(u_apply_0, u_nominal_updated)</code>.</li>
+</ol></li>
+<li><strong>Grading criteria</strong>: <code>solve_discrete_lqr</code> matches <code>scipy.linalg.solve_discrete_are</code>; <code>mppi_control_step</code> remains finite under a <span class="math inline">+10^6</span> constant cost offset and strictly lowers cost on a linear-quadratic benchmark.</li>
+</ul>
+<hr>
+</section>
+<section id="hw3-nees-consistency-real-turtlebot4-bag-particle-filter-core" class="level2" data-number="9.4">
+<h2 data-number="9.4" class="anchored" data-anchor-id="hw3-nees-consistency-real-turtlebot4-bag-particle-filter-core"><span class="header-section-number">9.4</span> HW3: NEES Consistency &amp; Real TurtleBot4 Bag Particle-Filter Core</h2>
+<ul>
+<li><strong>Local reading pointers</strong>: <code>resources/books/barfoot_ser24.pdf</code> (Ch 2–4, Ch 8), <code>resources/repos/robot_localization/</code>.</li>
+<li><strong>Implement 4 functions</strong> in <code>homework/hw3_p3_state_estimation_bag/student_todo.py</code>:
+<ol type="1">
+<li><code>compute_nees(err, cov)</code>: Computes <span class="math inline">\text{NEES} = \mathbf{e}^\top \mathbf{P}^{-1} \mathbf{e}</span> using <code>np.linalg.solve</code> (never explicit <code>np.linalg.inv</code>) with strict shape validation.</li>
+<li><code>se2_motion_update_with_noise(particles, odom_prev, odom_curr, alphas, rng)</code>: Classic <code>rot1 -&gt; trans -&gt; rot2</code> odometry decomposition with proportional Gaussian noise governed by <code>alphas</code>, wrapping output yaw to <span class="math inline">[-\pi, \pi)</span>.</li>
+<li><code>esdf_scan_log_likelihood(particles, ranges, angles, occ_map, sigma_hit, z_hit, z_rand, max_range)</code>: Filters <code>inf</code>/<code>NaN</code>/out-of-range beams from real TurtleBot4 <code>/scan</code> frames, projects valid hits into the world frame for every particle, queries <code>occ_map.query_esdf</code>, and combines hit Gaussian + uniform random outliers in log space.</li>
+<li><code>systematic_resample(weights, rng)</code>: <span class="math inline">O(N)</span> low-variance systematic resampling wheel returning an integer index array of length <span class="math inline">N</span>.</li>
+</ol></li>
+<li><strong>Grading criteria</strong>: <code>test_hw3.py</code> loads the real <code>mac_1st_floor_final.yaml</code> occupancy map and a real <code>macfirst_floor_take_1</code> <code>/scan</code> frame, verifying that poses near the true corridor alignment achieve strictly higher log-likelihood than deliberately displaced hypotheses.</li>
+</ul>
+<hr>
+</section>
+<section id="hw4-modern-c17-eigen3-zero-allocation-racing-core" class="level2" data-number="9.5">
+<h2 data-number="9.5" class="anchored" data-anchor-id="hw4-modern-c17-eigen3-zero-allocation-racing-core"><span class="header-section-number">9.5</span> HW4: Modern C++17 + <code>Eigen3</code> Zero-Allocation Racing Core</h2>
+<ul>
+<li><strong>Local reading pointers</strong>: <code>resources/repos/kinematic-icp/</code> (PRBonn Modern C++17/<code>Eigen3</code> layout), <code>resources/repos/f1tenth_labs/</code>.</li>
+<li><strong>Implement 3 header-only functions</strong> in <code>homework/hw4_p4_cpp_eigen_racing/include/student_todo.hpp</code>:
+<ol type="1">
+<li><code>compute_min_ttc(ranges, angle_min, angle_increment, speed_mps, car_half_width)</code>: Evaluates instantaneous Time-To-Collision <span class="math inline">r_i / (v \cos\theta_i)</span> strictly over finite forward-corridor rays (<span class="math inline">|r_i\sin\theta_i| \le w_{\text{half}}</span>, <span class="math inline">\cos\theta_i &gt; 0</span>), returning <span class="math inline">+\infty</span> if unthreatened.</li>
+<li><code>interpolate_se2_pose(p0, p1, alpha)</code>: <code>SE(2)</code> Lie-group geodesic interpolation <span class="math inline">\mathbf{T}_0 \exp(\alpha \log(\mathbf{T}_0^{-1}\mathbf{T}_1))</span> handling <span class="math inline">\pm 180^\circ</span> wraparound cleanly without spinning the long way around the circle.</li>
+<li><code>transform_scan_points_se2(pose, local_pts, out_world_pts)</code>: Writes transformed points directly into pre-allocated <code>Eigen::Ref&lt;Eigen::Matrix2Xd&gt;</code> buffers using <code>.noalias()</code> under <strong><code>#define EIGEN_RUNTIME_NO_MALLOC</code></strong> (<code>Eigen::internal::set_is_malloc_allowed(false)</code>), guaranteeing <strong>zero heap allocations</strong>.</li>
+</ol></li>
+<li><strong>Grading criteria</strong>: <code>test_hw4_runner.py</code> invokes <code>cmake</code> + <code>g++ -O2 -Wall -Wextra</code> to build <code>tests/test_hw4_main.cpp</code> and executes all assertions; any hidden heap allocation immediately aborts via Eigen’s runtime assertion.</li>
+</ul>
+<hr>
+</section>
+<section id="cross-stage-capstone-exam-12-questions-p1p4" class="level2" data-number="9.6">
+<h2 data-number="9.6" class="anchored" data-anchor-id="cross-stage-capstone-exam-12-questions-p1p4"><span class="header-section-number">9.6</span> 2. Cross-Stage Capstone Exam (12 Questions · P1–P4)</h2>
+<blockquote class="blockquote">
+<p>Attempt these 12 questions closed-book after completing Chapters 1–8. Target <strong><span class="math inline">\ge 10 / 12</span></strong> before unlocking <a href="./10_frozen_vault_roadmap.html">Chapter 10: Deferred Advanced Tracks</a>.</p>
+</blockquote>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q1">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P1 · Lie Groups] Two rotation matrices $\\mathbf{R}_1, \\mathbf{R}_2 \\in SO(3)$ differ by $180^\\circ$ about the $z$-axis ($0^\\circ$ and $180^\\circ$). What happens if you naively average them in Euclidean matrix space via $\\bar{\\mathbf{R}} = \\frac{1}{2}(\\mathbf{R}_1 + \\mathbf{R}_2)$?",
+  "options": [
+    "You obtain a valid orthogonal rotation of $90^\\circ$ about the $z$-axis.",
+    "You obtain a singular rank-1 matrix with $\\det(\\bar{\\mathbf{R}}) = 0$, completely collapsing the $x$–$y$ plane.",
+    "You obtain an improper reflection matrix with $\\det(\\bar{\\mathbf{R}}) = -1$.",
+    "You match quaternion SLERP identically up to minor floating-point rounding."
+  ],
+  "answer": 1,
+  "summary": "Linear matrix averaging leaves the curved $SO(3)$ manifold: $\\frac{1}{2}(\\operatorname{diag}(1,1,1)+\\operatorname{diag}(-1,-1,1)) = \\operatorname{diag}(0,0,1)$, whose determinant collapses to $0$.",
+  "explanations": [
+    "A $90^\\circ$ rotation requires geodesic / SLERP interpolation on $SO(3)$.",
+    "Correct. The $x$ and $y$ diagonal entries cancel out, destroying invertibility and orthogonality.",
+    "The determinant becomes $0$, not $-1$.",
+    "Quaternion SLERP follows a great-circle arc on $S^3$ and preserves orthogonality everywhere."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q2">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P1 · Kinematics & Singularities] Why does undamped Newton-Raphson IK $\\Delta\\mathbf{q} = \\mathbf{J}^\\top(\\mathbf{J}\\mathbf{J}^\\top)^{-1}\\mathbf{e}$ explode near a kinematic singularity, and how does Levenberg-Marquardt damped least squares fix it?",
+  "options": [
+    "Near a singularity the smallest singular value $\\sigma_{\\min}(\\mathbf{J}) \\to 0$, sending $1/\\sigma_{\\min} \\to \\infty$; adding $\\lambda^2\\mathbf{I}$ bounds each inverse factor smoothly by $\\sigma_i / (\\sigma_i^2 + \\lambda^2)$.",
+    "Because the manipulator inertia matrix $\\mathbf{M}(\\mathbf{q})$ becomes negative definite at singularities.",
+    "Because $\\lambda^2\\mathbf{I}$ converts nonholonomic wheel constraints into holonomic constraints.",
+    "Because $\\lambda^2\\mathbf{I}$ automatically re-normalizes Euler angles to avoid gimbal lock."
+  ],
+  "answer": 0,
+  "summary": "Damped least squares adds Tikhonov regularization $\\lambda^2\\|\\Delta\\mathbf{q}\\|^2$ to the IK subproblem, bounding joint-step norms when $\\mathbf{J}\\mathbf{J}^\\top$ loses rank.",
+  "explanations": [
+    "Correct. The SVD gain turns from $1/\\sigma_i$ (unbounded) into $\\sigma_i/(\\sigma_i^2+\\lambda^2) \\le 1/(2\\lambda)$.",
+    "Kinetic-energy inertia matrices $\\mathbf{M}(\\mathbf{q})$ remain symmetric positive definite everywhere.",
+    "Damping is purely numerical regularization of the linear least-squares step.",
+    "IK error is defined via the $SE(3)$ logarithm map, not Euler angles."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q3">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P1 · Vehicle & Tire Modeling] Why must high-speed F1TENTH racing replace the kinematic bicycle model with a dynamic bicycle model plus Pacejka lateral tire forces?",
+  "options": [
+    "At low speeds tires cannot roll, so the kinematic model cannot represent steering angles.",
+    "At high lateral acceleration near the friction limit, tires develop nonzero slip angles $\\alpha$ (heading $\\neq$ velocity vector); the kinematic zero-slip assumption severely under-predicts understeer and drift.",
+    "The kinematic bicycle ODE cannot be stepped with RK4.",
+    "Pacejka eliminates all state variables so only throttle voltage is needed."
+  ],
+  "answer": 1,
+  "summary": "Kinematic models assume zero body-frame lateral velocity; Pacejka captures nonlinear lateral force saturation as a function of slip angle $\\alpha = \\operatorname{atan2}(v_y + l_f\\omega, v_x) - \\delta$.",
+  "explanations": [
+    "The opposite is true: low speed is exactly where the zero-slip kinematic model excels.",
+    "Correct. This directly mirrors your `ApexPINN` insight regarding grip limits and out-of-distribution trajectory drift.",
+    "RK4 integrates kinematic bicycle dynamics effortlessly.",
+    "Pacejka explicitly depends on normal load, friction coefficient, and tire slip angle."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q4">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P2 · Numerical Integrators] Over 1,000 steps on an undamped pendulum, why does Explicit Euler blow up in energy while Semi-Implicit Symplectic Euler keeps energy bounded?",
+  "options": [
+    "For purely imaginary eigenvalues $\\lambda = \\pm i\\omega$, Explicit Euler has amplification factor $|1 + i\\omega\\Delta t| > 1$, pumping artificial energy each step; Symplectic Euler preserves phase-space area (a modified Hamiltonian).",
+    "Symplectic Euler injects infinite numerical damping that stops the pendulum immediately.",
+    "Explicit Euler has $O(\\Delta t^4)$ local truncation error, worse than Symplectic Euler's $O(\\Delta t)$.",
+    "Only Backward Euler is bounded on the imaginary axis; Symplectic Euler also explodes."
+  ],
+  "answer": 0,
+  "summary": "Linearized oscillators lie on the imaginary axis, right outside Explicit Euler's stability disk; Symplectic Euler updates velocity first then position, preserving symplectic area.",
+  "explanations": [
+    "Correct. Structure preservation, not merely local truncation order, governs long-horizon energy stability.",
+    "Backward Euler adds artificial damping; Symplectic Euler is non-dissipative.",
+    "Explicit Euler is first-order $O(\\Delta t)$, not fourth-order.",
+    "For $\\omega\\Delta t < 2$, Symplectic Euler remains bounded indefinitely."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q5">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P2 · Delay & Phase Margin] On the real TurtleBot4 `macfirst_floor_take_1` bag, actuator response shows a dead-time lag $t_d \\approx 0.18\\text{ s}$. What does $e^{-s t_d}$ do in the frequency domain, and why does increasing proportional gain $K_p$ trigger weaving oscillation?",
+  "options": [
+    "It adds a constant $-18^\\circ$ phase shift at all frequencies while amplifying sensor quantization noise.",
+    "It preserves unit magnitude ($|e^{-j\\omega t_d}|=1$) while adding phase lag $-\\omega t_d$ proportional to frequency; raising $K_p$ pushes crossover $\\omega_c$ higher until phase margin hits $\\le 0$.",
+    "It attenuates magnitude by $e^{-\\omega t_d}$, making the robot too sluggish to turn.",
+    "Pure dead time affects only steady-state error and never destabilizes closed-loop poles."
+  ],
+  "answer": 1,
+  "summary": "A pure delay adds $-\\omega t_d$ radians of phase lag without any high-frequency gain roll-off, rapidly eroding phase margin as loop bandwidth increases.",
+  "explanations": [
+    "Phase lag grows linearly with $\\omega$; it is not constant.",
+    "Correct. That is why delayed actuators demand Smith predictors or MPC forward state prediction.",
+    "Unlike a low-pass filter, pure delay keeps gain equal to 1 at every frequency.",
+    "Delay introduces infinitely many roots via $e^{-s t_d}$ and pushes dominant poles into the right-half plane."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q6">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P2 · Collocation & MPPI] Why did soft-penalty PINN collocation (`M1` in `ApexPINN`) stall on rate recovery while Direct Collocation succeeds in robotics, and what is MPPI's key advantage over iLQR?",
+  "options": [
+    "Direct Collocation enforces discrete dynamics as hard equality constraints solved via KKT/SQP rather than competing soft weights; MPPI is derivative-free and parallelizes cleanly over non-smooth obstacle costs.",
+    "Direct Collocation replaces the physics ODE with a black-box MLP; MPPI works only on 1D linear systems.",
+    "PINN collocation and Direct Collocation are mathematically identical with different library names.",
+    "MPPI analytically inverts the Hessian to guarantee a unique global optimum without sampling."
+  ],
+  "answer": 0,
+  "summary": "Hard defect constraints decouple feasibility from objective scaling, while MPPI's path-integral sampling handles discontinuous contact/collision costs natively.",
+  "explanations": [
+    "Correct. This bridges your `ApexPINN` `S1` negative result directly to robotics trajectory optimization.",
+    "Direct Collocation enforces explicit physics defects as hard constraints; MPPI shines on nonlinear non-smooth problems.",
+    "Soft penalty balancing and constrained KKT optimization behave completely differently in conditioning.",
+    "MPPI avoids Hessians and relies on importance-weighted trajectory rollouts."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q7">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P3 · Filter Consistency] In a 3-DOF planar state estimator ($d=3$), you observe an average **NEES** of $\\overline{\\text{NEES}} = 18$. What calibration failure (analogous to `ApexPINN` interval coverage) does this indicate?",
+  "options": [
+    "The filter is **overconfident**: its covariance matrix $\\mathbf{P}$ is far too small relative to actual estimation errors.",
+    "The filter is **underconfident**: process and measurement covariances $\\mathbf{Q}, \\mathbf{R}$ are overly inflated.",
+    "The filter has achieved the Cramér-Rao lower bound.",
+    "LiDAR update frequency exceeds odometry frequency, which is harmless."
+  ],
+  "answer": 0,
+  "summary": "For a consistent Gaussian estimator in dimension $d$, $\\mathbb{E}[\\mathbf{e}^\\top\\mathbf{P}^{-1}\\mathbf{e}] = d$; $\\overline{\\text{NEES}} \\gg d$ proves severe covariance underestimation.",
+  "explanations": [
+    "Correct. Fix by increasing $\\mathbf{Q}$, auditing Jacobians, or switching to ES-EKF / UKF.",
+    "An underconfident filter produces $\\overline{\\text{NEES}} \\ll d$.",
+    "Consistency requires $\\overline{\\text{NEES}} \\approx d = 3$, not $18$.",
+    "Asynchronous sensor rates do not alter the consistency expectation of a properly modeled filter."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q8">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P3 · Banana Distribution & Multimodality] A robot undergoes large heading uncertainty along a curve (forming a banana distribution) and is later kidnapped inside a symmetric multi-door hallway. Which pairing is right?",
+  "options": [
+    "A Lie-group `SE(2)` Gaussian captures the curved banana distribution via $\\exp$, while a Particle Filter (MCL) maintains multimodal hypotheses through hallway symmetry.",
+    "A Particle Filter is strictly unimodal; only linear KF handles multiple hallway candidates.",
+    "Running more EKF Gauss-Newton iterations splits a Gaussian into two disconnected modes.",
+    "Wrapping angles into $[0, 2\\pi)$ bends a Cartesian covariance ellipse into a banana."
+  ],
+  "answer": 0,
+  "summary": "Unimodal Gaussians cannot represent separated hypotheses, and Cartesian covariance ellipses stay straight; `SE(2)` exponential coordinates curve them, while particles represent arbitrary multimodality.",
+  "explanations": [
+    "Correct. That is why practical stacks combine global MCL/relocalization with local ES-EKF or factor-graph tracking.",
+    "Particle filters exist precisely for non-parametric multimodal posteriors.",
+    "A Gaussian density is strictly unimodal and log-concave regardless of iterations.",
+    "Angle wrapping changes the boundary cut, not the straight principal axes of a Cartesian ellipse."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q9">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P3 · ICP & Factor Graphs] Why is the Gauss-Newton information matrix $\\mathbf{H} = \\mathbf{J}^\\top\\boldsymbol{\\Sigma}^{-1}\\mathbf{J}$ sparse in Pose-Graph SLAM, and why must SVD-based ICP inspect $\\det(\\mathbf{U}\\mathbf{V}^\\top)$?",
+  "options": [
+    "Each factor links only two poses so almost all off-diagonal blocks of $\\mathbf{H}$ are zero; SVD can return an improper reflection ($\\det = -1$) unless the last column sign is flipped.",
+    "Every pose connects only to the map origin; checking $\\det$ prevents division by zero.",
+    "Filtering preserves sparsity while smoothing fills $\\mathbf{H}$ densely; SVD guarantees $\\det = +1$ automatically.",
+    "$\\mathbf{H}$ is strictly diagonal; $\\det$ projects 3D clouds into 2D."
+  ],
+  "answer": 0,
+  "summary": "Pairwise odometry and loop-closure factors induce graph sparsity amenable to fast sparse Cholesky; Umeyama/Kabsch SVD enforces $SO(d)$ by guarding against $\\det = -1$.",
+  "explanations": [
+    "Correct. This sparsity is the computational backbone of GTSAM and Ceres Solver.",
+    "Connecting only to the origin cannot encode relative odometry or loop closures.",
+    "The reverse is true: EKF marginalization produces dense covariance matrices, and raw SVD can reflect.",
+    "Consecutive and loop-closure edges populate nonzero off-diagonal blocks."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q10">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P4 · Modern C++17 & Eigen3] Inside a 500 Hz control loop, which `Eigen3` line is a silent dangling-reference bug?",
+  "options": [
+    "`Eigen::Matrix3d C = A * B;`",
+    "`auto C = A * B + D;` (where `A, B, D` are locals/temporaries mutated or destroyed before `C` is read)",
+    "`C.noalias() = A * B;` (where `C` is preallocated and does not alias `A` or `B`)",
+    "`Eigen::Map<const Eigen::VectorXd> v(ptr, n);` (while `ptr` outlives `v`)"
+  ],
+  "answer": 1,
+  "summary": "`Eigen` builds lazy expression templates: `auto` stores references to operands instead of evaluating the matrix product into owning storage.",
+  "explanations": [
+    "Naming the concrete type `Eigen::Matrix3d` forces immediate evaluation safely.",
+    "Correct. Always declare the owning matrix type explicitly or call `.eval()` when you need an evaluated copy.",
+    "`.noalias()` safely skips the temporary allocation when destination and sources do not overlap.",
+    "`Eigen::Map` is the idiomatic zero-copy view when lifetime bounds are honored."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q11">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P4 · ROS 2 DDS QoS] `ros2 topic hz /scan` confirms LiDAR messages arrive at 10 Hz, yet your C++ `rclcpp` subscriber callback never fires. What is the most likely ROS 2 root cause?",
+  "options": [
+    "The subscriber uses default `RELIABLE` QoS while the publisher/bag uses `BEST_EFFORT` (`SensorDataQoS`), causing DDS to silently refuse matching.",
+    "`sensor_msgs::msg::LaserScan` is only supported in Python `rclpy`.",
+    "The Linux kernel drops `LaserScan` UDP packets by default.",
+    "`use_sim_time` must always be `true` for real-robot bags."
+  ],
+  "answer": 0,
+  "summary": "Under DDS QoS rules, a **`BEST_EFFORT` publisher cannot match a `RELIABLE` subscriber**. Real sensor bags such as TurtleBot4 `take_1` record `/scan` with `SensorDataQoS` (`BEST_EFFORT`).",
+  "explanations": [
+    "Correct. Matching `rclcpp::SensorDataQoS()` immediately restores callback delivery.",
+    "`rclcpp` is ROS 2's first-class native C++ client library supporting all message types.",
+    "There is no kernel filter on ROS 2 message types.",
+    "`use_sim_time` depends on whether a `/clock` topic is published (Gazebo vs. real bag)."
+  ]
+}
+</script>
+</fieldset>
+<fieldset class="robotics-quiz" data-quiz-id="cap_q12">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P4 · REP-105 `tf2` Tree] Why does ROS 2 maintain `map -> odom -> base_link` instead of letting the localizer publish `map -> base_link` directly?",
+  "options": [
+    "To preserve a smooth, jump-free local `odom -> base_link` frame for high-rate control/deskewing while absorbing discrete global localization corrections into `map -> odom`, keeping a single parent per frame.",
+    "Because `tf2` forbids trees shallower than three nodes.",
+    "Because hardware encoders natively output coordinates in the `map` frame.",
+    "To double the localization error intentionally for stress testing."
+  ],
+  "answer": 0,
+  "summary": "Having two nodes publish to `base_link` violates the single-parent tree invariant; splitting `map -> odom` decouples discrete global corrections from continuous local motion.",
+  "explanations": [
+    "Correct. That is precisely why `pf.py` computes `fix_map_to_odom_transform` instead of overwriting `odom -> base_link`.",
+    "`tf2` supports trees of any depth.",
+    "Encoders and IMUs measure relative motion only and cannot observe the global `map` frame.",
+    "The split eliminates controller jerk rather than magnifying error."
+  ]
+}
+</script>
+</fieldset>
+
+
+<!-- -->
+
+</section>
+
+</main> <!-- /main -->
+<script>
+(() => {
+  const PAGE_KEY = "robotics_academy_quiz_v1::" + (window.location.pathname.split("/").pop() || "index.html");
+
+  function renderMath(el) {
+    if (typeof window.renderMathInElement === "function") {
+      try {
+        window.renderMathInElement(el, {
+          delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "$", right: "$", display: false },
+            { left: "\\(", right: "\\)", display: false },
+            { left: "\\[", right: "\\]", display: true }
+          ],
+          throwOnError: false
+        });
+      } catch (_err) {
+        // Leave text readable if auto-render is unavailable
+      }
+    }
+  }
+
+  function loadState() {
+    try {
+      return JSON.parse(localStorage.getItem(PAGE_KEY) || "{}");
+    } catch (_err) {
+      return {};
+    }
+  }
+
+  function saveState(state) {
+    try {
+      localStorage.setItem(PAGE_KEY, JSON.stringify(state));
+    } catch (_err) {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+
+  function updateScoreBar(quizzes, state) {
+    const bar = document.getElementById("chapter-quiz-score-bar");
+    if (!bar) return;
+    let correct = 0;
+    let answered = 0;
+    quizzes.forEach((fs) => {
+      const qid = fs.dataset.quizId;
+      const entry = state[qid];
+      if (entry && typeof entry.selected === "number") {
+        answered += 1;
+        if (entry.correct) correct += 1;
+      }
+    });
+    const total = quizzes.length;
+    const textEl = bar.querySelector(".score-text");
+    const progEl = bar.querySelector("progress");
+    if (textEl) {
+      textEl.textContent = `Chapter Quiz Progress: Answered ${answered}/${total} · Correct ${correct}/${total}`;
+    }
+    if (progEl) {
+      progEl.max = Math.max(total, 1);
+      progEl.value = correct;
+    }
+  }
+
+  function gradeQuestion(fs, data, selectedIdx, state, persist) {
+    const qid = fs.dataset.quizId;
+    const optLabels = fs.querySelectorAll("label.quiz-option");
+    optLabels.forEach((lbl) => {
+      lbl.classList.remove("is-correct", "is-wrong");
+    });
+
+    const fb = fs.querySelector(".quiz-feedback");
+    if (selectedIdx === null || Number.isNaN(selectedIdx)) {
+      fb.className = "quiz-feedback show warn";
+      fb.textContent = "Please select an option before checking.";
+      return;
+    }
+
+    const isCorrect = selectedIdx === data.answer;
+    optLabels.forEach((lbl, idx) => {
+      if (idx === data.answer) lbl.classList.add("is-correct");
+      else if (idx === selectedIdx && !isCorrect) lbl.classList.add("is-wrong");
+    });
+
+    const letters = ["A", "B", "C", "D", "E", "F"];
+    let html = isCorrect
+      ? `<strong>✓ Correct (Selected ${letters[selectedIdx]})</strong>: ${data.summary || ""}`
+      : `<strong>✗ Incorrect (You selected ${letters[selectedIdx]}; correct answer is ${letters[data.answer]})</strong>: ${data.summary || ""}`;
+
+    if (Array.isArray(data.explanations) && data.explanations.length > 0) {
+      html += `<ul class="quiz-opt-breakdown">`;
+      data.explanations.forEach((exp, idx) => {
+        const tag = idx === data.answer ? " (Correct)" : "";
+        html += `<li><strong>${letters[idx]}${tag}:</strong> ${exp}</li>`;
+      });
+      html += `</ul>`;
+    }
+
+    fb.className = `quiz-feedback show ${isCorrect ? "pass" : "fail"}`;
+    fb.innerHTML = html;
+    renderMath(fb);
+
+    if (persist) {
+      state[qid] = { selected: selectedIdx, correct: isCorrect };
+      saveState(state);
+    }
+  }
+
+  function initQuizzes() {
+    const quizzes = Array.from(document.querySelectorAll("fieldset.robotics-quiz"));
+    if (quizzes.length === 0) return;
+
+    const state = loadState();
+
+    if (!document.getElementById("chapter-quiz-score-bar")) {
+      const bar = document.createElement("div");
+      bar.id = "chapter-quiz-score-bar";
+      bar.className = "quiz-score-bar";
+      bar.innerHTML = `
+        <div>
+          <span class="score-text">Chapter Quiz Progress: Answered 0/${quizzes.length} · Correct 0/${quizzes.length}</span>
+          &nbsp;<progress max="${quizzes.length}" value="0"></progress>
+        </div>
+        <button type="button" class="lab-btn lab-btn-secondary" id="reset-chapter-quiz-btn">Reset Chapter Quiz</button>
+      `;
+      quizzes[0].parentNode.insertBefore(bar, quizzes[0]);
+      bar.querySelector("#reset-chapter-quiz-btn").addEventListener("click", () => {
+        Object.keys(state).forEach((k) => delete state[k]);
+        saveState(state);
+        quizzes.forEach((fs) => {
+          fs.querySelectorAll('input[type="radio"]').forEach((r) => (r.checked = false));
+          fs.querySelectorAll("label.quiz-option").forEach((l) => l.classList.remove("is-correct", "is-wrong"));
+          const fb = fs.querySelector(".quiz-feedback");
+          if (fb) {
+            fb.className = "quiz-feedback";
+            fb.innerHTML = "";
+          }
+        });
+        updateScoreBar(quizzes, state);
+      });
+    }
+
+    quizzes.forEach((fs, qIndex) => {
+      const qid = fs.dataset.quizId || `q_${qIndex}`;
+      fs.dataset.quizId = qid;
+      const payloadEl = fs.querySelector("script.quiz-data");
+      if (!payloadEl) return;
+      let data;
+      try {
+        data = JSON.parse(payloadEl.textContent);
+      } catch (err) {
+        console.error("Invalid quiz JSON for", qid, err);
+        return;
+      }
+
+      const letters = ["A", "B", "C", "D", "E", "F"];
+      const legend = document.createElement("legend");
+      legend.innerHTML = data.prompt;
+      fs.appendChild(legend);
+
+      const optsDiv = document.createElement("div");
+      optsDiv.className = "quiz-options";
+      data.options.forEach((optText, idx) => {
+        const lbl = document.createElement("label");
+        lbl.className = "quiz-option";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = qid;
+        radio.value = String(idx);
+        const span = document.createElement("span");
+        span.className = "opt-label";
+        span.innerHTML = `<strong>${letters[idx]}.</strong> ${optText}`;
+        lbl.appendChild(radio);
+        lbl.appendChild(span);
+        optsDiv.appendChild(lbl);
+      });
+      fs.appendChild(optsDiv);
+
+      const actions = document.createElement("div");
+      actions.className = "quiz-actions";
+      const submitBtn = document.createElement("button");
+      submitBtn.type = "button";
+      submitBtn.textContent = "Check Answer & Show Derivation";
+      actions.appendChild(submitBtn);
+      fs.appendChild(actions);
+
+      const fb = document.createElement("div");
+      fb.className = "quiz-feedback";
+      fb.setAttribute("aria-live", "polite");
+      fs.appendChild(fb);
+
+      renderMath(fs);
+
+      submitBtn.addEventListener("click", () => {
+        const checked = fs.querySelector(`input[name="${CSS.escape(qid)}"]:checked`);
+        const idx = checked ? parseInt(checked.value, 10) : null;
+        gradeQuestion(fs, data, idx, state, true);
+        updateScoreBar(quizzes, state);
+      });
+
+      if (state[qid] && typeof state[qid].selected === "number") {
+        const radio = fs.querySelector(`input[name="${CSS.escape(qid)}"][value="${state[qid].selected}"]`);
+        if (radio) {
+          radio.checked = true;
+          gradeQuestion(fs, data, state[qid].selected, state, false);
+        }
+      }
+    });
+
+    updateScoreBar(quizzes, state);
+  }
+
+  function initRangeFallbacks() {
+    if (window.CSS && CSS.supports("accent-color", "auto")) return;
+    document.querySelectorAll('input[type="range"]').forEach((slider) => {
+      const sync = () => {
+        const min = parseFloat(slider.min || "0");
+        const max = parseFloat(slider.max || "100");
+        const val = parseFloat(slider.value || "0");
+        const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+        slider.style.setProperty("--progress", `${pct}%`);
+      };
+      sync();
+      slider.addEventListener("input", sync);
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      initQuizzes();
+      initRangeFallbacks();
+    });
+  } else {
+    initQuizzes();
+    initRangeFallbacks();
+  }
+})();
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+    const viewSource = window.document.getElementById('quarto-view-source') ||
+                       window.document.getElementById('quarto-code-tools-source');
+    if (viewSource) {
+      const sourceUrl = viewSource.getAttribute("data-quarto-source-url");
+      viewSource.addEventListener("click", function(e) {
+        if (sourceUrl) {
+          // rstudio viewer pane
+          if (/\bcapabilities=\b/.test(window.location)) {
+            window.open(sourceUrl);
+          } else {
+            window.location.href = sourceUrl;
+          }
+        } else {
+          const modal = new bootstrap.Modal(document.getElementById('quarto-embedded-source-code-modal'));
+          modal.show();
+        }
+        return false;
+      });
+    }
+    function toggleCodeHandler(show) {
+      return function(e) {
+        const cellDetails = window.document.querySelectorAll(".cell details.code-fold");
+        for (let i=0; i<cellDetails.length; i++) {
+          const details = cellDetails[i];
+          if (show) {
+            details.open = true;
+          } else {
+            details.removeAttribute("open");
+          }
+        }
+        const cellCodeDivs = window.document.querySelectorAll(".cell div.sourceCode.cell-code");
+        const fromCls = show ? "hidden" : "unhidden";
+        const toCls = show ? "unhidden" : "hidden";
+        for (let i=0; i<cellCodeDivs.length; i++) {
+          const codeDiv = cellCodeDivs[i];
+          if (codeDiv.classList.contains(fromCls)) {
+            codeDiv.classList.remove(fromCls);
+            codeDiv.classList.add(toCls);
+          } 
+        }
+        return false;
+      }
+    }
+    const hideAllCode = window.document.getElementById("quarto-hide-all-code");
+    if (hideAllCode) {
+      hideAllCode.addEventListener("click", toggleCodeHandler(false));
+    }
+    const showAllCode = window.document.getElementById("quarto-show-all-code");
+    if (showAllCode) {
+      showAllCode.addEventListener("click", toggleCodeHandler(true));
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="./08_p4_ros2_realtime_f1tenth.html" class="pagination-link" aria-label="ROS 2 Real-Time Systems, tf2 Dual-Frame Trees &amp; F1TENTH Racing">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">ROS 2 Real-Time Systems, tf2 Dual-Frame Trees &amp; F1TENTH Racing</span></span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="./10_frozen_vault_roadmap.html" class="pagination-link" aria-label="Deferred Advanced Tracks Roadmap">
+        <span class="nav-page-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Deferred Advanced Tracks Roadmap</span></span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu"># Homework Specifications (HW1–HW4) &amp; Cross-Stage Capstone Exam {#sec-homework-capstone}</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>This chapter consolidates the **four automated homework specifications for P1–P4** (all `student_todo.*` files remain clean, unspoiled `TODO` skeletons) alongside a **12-question Cross-Stage Capstone Exam** covering every failure mode from Lie-group geometry and TurtleBot4 actuator delay to real-bag particle filtering, <span class="in">`Eigen3`</span> zero-allocation loops, and ROS 2 <span class="in">`tf2`</span> architecture.</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## 1. Automated Homework Overview</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Homework <span class="pp">|</span> Stage <span class="pp">|</span> Target File to Edit <span class="pp">|</span> Stack / Dependencies <span class="pp">|</span> Test Command <span class="pp">|</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">|</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **HW1** <span class="pp">|</span> P1 <span class="pp">|</span> <span class="in">`homework/hw1_p1_lie_kinematics/student_todo.py`</span> <span class="pp">|</span> Python / NumPy <span class="pp">|</span> <span class="in">`uv run pytest homework/hw1_p1_lie_kinematics/test_hw1.py`</span> <span class="pp">|</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **HW2** <span class="pp">|</span> P2 <span class="pp">|</span> <span class="in">`homework/hw2_p2_optimal_control/student_todo.py`</span> <span class="pp">|</span> Python / NumPy <span class="pp">|</span> <span class="in">`uv run pytest homework/hw2_p2_optimal_control/test_hw2.py`</span> <span class="pp">|</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **HW3** <span class="pp">|</span> P3 <span class="pp">|</span> <span class="in">`homework/hw3_p3_state_estimation_bag/student_todo.py`</span> <span class="pp">|</span> Python / SciPy / Real ROS 2 Bag <span class="pp">|</span> <span class="in">`uv run pytest homework/hw3_p3_state_estimation_bag/test_hw3.py`</span> <span class="pp">|</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **HW4** <span class="pp">|</span> P4 <span class="pp">|</span> <span class="in">`homework/hw4_p4_cpp_eigen_racing/include/student_todo.hpp`</span> <span class="pp">|</span> Modern C++17 / <span class="in">`Eigen3`</span> / <span class="in">`CMake`</span> <span class="pp">|</span> <span class="in">`uv run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py`</span> <span class="pp">|</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="fu">## HW1: Lie-Group Exp/Log Maps, PoE Forward Kinematics &amp; Damped Least-Squares IK</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Local reading pointers**: <span class="in">`resources/books/MR.pdf`</span> (Ch 3–6), <span class="in">`resources/books/sola_micro_lie_theory.pdf`</span> (§2–§4), <span class="in">`resources/repos/ModernRobotics`</span>.</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Implement 5 functions** in <span class="in">`homework/hw1_p1_lie_kinematics/student_todo.py`</span>:</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="ss">  1. </span><span class="in">`so3_exp(omega)`</span>: Rodrigues' formula with second-order Taylor fallback for $<span class="sc">\|</span>\boldsymbol{\omega}<span class="sc">\|</span> &lt; 10^{-8}$, ensuring $\mathbf{R}^\top \mathbf{R} = \mathbf{I}$ and $\det(\mathbf{R}) = +1$.</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="ss">  2. </span><span class="in">`so3_log(R)`</span>: Matrix logarithm handling both the small-angle branch ($\theta \approx 0$) and the **$\theta \approx \pi$ diagonal extraction branch** without division by zero.</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a><span class="ss">  3. </span><span class="in">`se3_exp(xi)`</span>: Twist convention $\boldsymbol{\xi} = <span class="co">[</span><span class="ot">\boldsymbol{\omega}^\top, \mathbf{v}^\top</span><span class="co">]</span>^\top \in \mathbb{R}^6$, computing translation via the left Jacobian $\mathbf{p} = \mathbf{J}_l(\boldsymbol{\omega})\mathbf{v}$.</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="ss">  4. </span><span class="in">`poe_forward_kinematics(M, S_list, q)`</span>: Space-frame Product of Exponentials $\mathbf{T}(\mathbf{q}) = e^{<span class="co">[</span><span class="ot">\mathcal{S}_1</span><span class="co">]</span>q_1}\cdots e^{<span class="co">[</span><span class="ot">\mathcal{S}_n</span><span class="co">]</span>q_n}\mathbf{M}$ (with <span class="in">`S_list`</span> shape <span class="in">`(6, n)`</span> matching <span class="in">`ModernRobotics.FKinSpace`</span>).</span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a><span class="ss">  5. </span><span class="in">`damped_least_squares_ik(M, S_list, T_target, q_init, damping, max_iters, tol)`</span>: Levenberg–Marquardt update $\Delta\mathbf{q} = \mathbf{J}^\top(\mathbf{J}\mathbf{J}^\top + \lambda^2 \mathbf{I})^{-1}\mathcal{V}$, remaining bounded and convergent even near kinematic singularities.</span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Grading criteria**: orthogonality residual $&lt; 10^{-10}$; exact <span class="in">`so3_log(so3_exp(w))`</span> round-trip at $\theta = 10^{-10}$, random angles, and $\theta = \pi$; exact match against <span class="in">`scipy.linalg.expm`</span> and <span class="in">`modern_robotics.FKinSpace`</span>; bounded step norms near singularities.</span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="fu">## HW2: RK4 Integrator, Discrete LQR, Delay Predictor &amp; MPPI Step</span></span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Local reading pointers**: <span class="in">`resources/repos/cmu_16_745_notebooks`</span>, <span class="in">`resources/repos/cmu_16_745_hw/HW1_S25`</span>–<span class="in">`HW3_S25`</span>.</span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Implement 4 functions** in <span class="in">`homework/hw2_p2_optimal_control/student_todo.py`</span>:</span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a><span class="ss">  1. </span><span class="in">`rk4_step(f, x, u, dt)`</span>: Classical fourth-order Runge–Kutta step keeping 500-step undamped pendulum energy drift below $10^{-4}$.</span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="ss">  2. </span><span class="in">`solve_discrete_lqr(A, B, Q, R, max_iters=500, tol=1e-9)`</span>: Backward Discrete Algebraic Riccati Equation (DARE) iteration returning <span class="in">`(K, P)`</span> with $\mathbf{u} = -\mathbf{K}\mathbf{x}$ and closed-loop spectral radius $\max|\lambda(\mathbf{A}-\mathbf{B}\mathbf{K})| &lt; 1$.</span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="ss">  3. </span><span class="in">`delay_compensated_state_predictor(f, x_meas, u_history, dt)`</span>: Rolls a delayed measurement $\mathbf{x}(t - t_d)$ forward across queued in-flight actions <span class="in">`u_history`</span> (oldest to newest) using <span class="in">`rk4_step`</span> to estimate current state $\hat{\mathbf{x}}(t)$.</span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a><span class="ss">  4. </span><span class="in">`mppi_control_step(rollout_cost_fn, u_nominal, noise_sigma, temperature, n_samples, rng)`</span>: Importance-sampling update using $w_k \propto \exp(-(J_k - J_{\min})/\lambda)$ (subtracting $J_{\min}$ is mandatory to prevent underflow/<span class="in">`NaN`</span>!), returning <span class="in">`(u_apply_0, u_nominal_updated)`</span>.</span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Grading criteria**: <span class="in">`solve_discrete_lqr`</span> matches <span class="in">`scipy.linalg.solve_discrete_are`</span>; <span class="in">`mppi_control_step`</span> remains finite under a $+10^6$ constant cost offset and strictly lowers cost on a linear-quadratic benchmark.</span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="fu">## HW3: NEES Consistency &amp; Real TurtleBot4 Bag Particle-Filter Core</span></span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Local reading pointers**: <span class="in">`resources/books/barfoot_ser24.pdf`</span> (Ch 2–4, Ch 8), <span class="in">`resources/repos/robot_localization/`</span>.</span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Implement 4 functions** in <span class="in">`homework/hw3_p3_state_estimation_bag/student_todo.py`</span>:</span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a><span class="ss">  1. </span><span class="in">`compute_nees(err, cov)`</span>: Computes $\text{NEES} = \mathbf{e}^\top \mathbf{P}^{-1} \mathbf{e}$ using <span class="in">`np.linalg.solve`</span> (never explicit <span class="in">`np.linalg.inv`</span>) with strict shape validation.</span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a><span class="ss">  2. </span><span class="in">`se2_motion_update_with_noise(particles, odom_prev, odom_curr, alphas, rng)`</span>: Classic <span class="in">`rot1 -&gt; trans -&gt; rot2`</span> odometry decomposition with proportional Gaussian noise governed by <span class="in">`alphas`</span>, wrapping output yaw to $[-\pi, \pi)$.</span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a><span class="ss">  3. </span><span class="in">`esdf_scan_log_likelihood(particles, ranges, angles, occ_map, sigma_hit, z_hit, z_rand, max_range)`</span>: Filters <span class="in">`inf`</span>/<span class="in">`NaN`</span>/out-of-range beams from real TurtleBot4 <span class="in">`/scan`</span> frames, projects valid hits into the world frame for every particle, queries <span class="in">`occ_map.query_esdf`</span>, and combines hit Gaussian + uniform random outliers in log space.</span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a><span class="ss">  4. </span><span class="in">`systematic_resample(weights, rng)`</span>: $O(N)$ low-variance systematic resampling wheel returning an integer index array of length $N$.</span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Grading criteria**: <span class="in">`test_hw3.py`</span> loads the real <span class="in">`mac_1st_floor_final.yaml`</span> occupancy map and a real <span class="in">`macfirst_floor_take_1`</span> <span class="in">`/scan`</span> frame, verifying that poses near the true corridor alignment achieve strictly higher log-likelihood than deliberately displaced hypotheses.</span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a><span class="fu">## HW4: Modern C++17 + `Eigen3` Zero-Allocation Racing Core</span></span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Local reading pointers**: <span class="in">`resources/repos/kinematic-icp/`</span> (PRBonn Modern C++17/<span class="in">`Eigen3`</span> layout), <span class="in">`resources/repos/f1tenth_labs/`</span>.</span>
+<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Implement 3 header-only functions** in <span class="in">`homework/hw4_p4_cpp_eigen_racing/include/student_todo.hpp`</span>:</span>
+<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a><span class="ss">  1. </span><span class="in">`compute_min_ttc(ranges, angle_min, angle_increment, speed_mps, car_half_width)`</span>: Evaluates instantaneous Time-To-Collision $r_i / (v \cos\theta_i)$ strictly over finite forward-corridor rays ($|r_i\sin\theta_i| \le w_{\text{half}}$, $\cos\theta_i &gt; 0$), returning $+\infty$ if unthreatened.</span>
+<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a><span class="ss">  2. </span><span class="in">`interpolate_se2_pose(p0, p1, alpha)`</span>: <span class="in">`SE(2)`</span> Lie-group geodesic interpolation $\mathbf{T}_0 \exp(\alpha \log(\mathbf{T}_0^{-1}\mathbf{T}_1))$ handling $\pm 180^\circ$ wraparound cleanly without spinning the long way around the circle.</span>
+<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a><span class="ss">  3. </span><span class="in">`transform_scan_points_se2(pose, local_pts, out_world_pts)`</span>: Writes transformed points directly into pre-allocated <span class="in">`Eigen::Ref&lt;Eigen::Matrix2Xd&gt;`</span> buffers using <span class="in">`.noalias()`</span> under **`#define EIGEN_RUNTIME_NO_MALLOC`** (`Eigen::internal::set_is_malloc_allowed(false)`), guaranteeing **zero heap allocations**.</span>
+<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Grading criteria**: <span class="in">`test_hw4_runner.py`</span> invokes <span class="in">`cmake`</span> + <span class="in">`g++ -O2 -Wall -Wextra`</span> to build <span class="in">`tests/test_hw4_main.cpp`</span> and executes all assertions; any hidden heap allocation immediately aborts via Eigen's runtime assertion.</span>
+<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-62"><a href="#cb1-62" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-64"><a href="#cb1-64" aria-hidden="true" tabindex="-1"></a><span class="fu">## 2. Cross-Stage Capstone Exam (12 Questions · P1–P4)</span></span>
+<span id="cb1-65"><a href="#cb1-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-66"><a href="#cb1-66" aria-hidden="true" tabindex="-1"></a><span class="at">&gt; Attempt these 12 questions closed-book after completing Chapters 1–8. Target **$\ge 10 / 12$** before unlocking </span><span class="co">[</span><span class="ot">Chapter 10: Deferred Advanced Tracks</span><span class="co">](10_frozen_vault_roadmap.qmd)</span><span class="at">.</span></span>
+<span id="cb1-67"><a href="#cb1-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-68"><a href="#cb1-68" aria-hidden="true" tabindex="-1"></a><span class="in">```{=html}</span></span>
+<span id="cb1-69"><a href="#cb1-69" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q1"&gt;</span></span>
+<span id="cb1-70"><a href="#cb1-70" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-71"><a href="#cb1-71" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-72"><a href="#cb1-72" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P1 · Lie Groups] Two rotation matrices $\\mathbf{R}_1, \\mathbf{R}_2 \\in SO(3)$ differ by $180^\\circ$ about the $z$-axis ($0^\\circ$ and $180^\\circ$). What happens if you naively average them in Euclidean matrix space via $\\bar{\\mathbf{R}} = \\frac{1}{2}(\\mathbf{R}_1 + \\mathbf{R}_2)$?",</span></span>
+<span id="cb1-73"><a href="#cb1-73" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-74"><a href="#cb1-74" aria-hidden="true" tabindex="-1"></a><span class="in">    "You obtain a valid orthogonal rotation of $90^\\circ$ about the $z$-axis.",</span></span>
+<span id="cb1-75"><a href="#cb1-75" aria-hidden="true" tabindex="-1"></a><span class="in">    "You obtain a singular rank-1 matrix with $\\det(\\bar{\\mathbf{R}}) = 0$, completely collapsing the $x$–$y$ plane.",</span></span>
+<span id="cb1-76"><a href="#cb1-76" aria-hidden="true" tabindex="-1"></a><span class="in">    "You obtain an improper reflection matrix with $\\det(\\bar{\\mathbf{R}}) = -1$.",</span></span>
+<span id="cb1-77"><a href="#cb1-77" aria-hidden="true" tabindex="-1"></a><span class="in">    "You match quaternion SLERP identically up to minor floating-point rounding."</span></span>
+<span id="cb1-78"><a href="#cb1-78" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-79"><a href="#cb1-79" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 1,</span></span>
+<span id="cb1-80"><a href="#cb1-80" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "Linear matrix averaging leaves the curved $SO(3)$ manifold: $\\frac{1}{2}(\\operatorname{diag}(1,1,1)+\\operatorname{diag}(-1,-1,1)) = \\operatorname{diag}(0,0,1)$, whose determinant collapses to $0$.",</span></span>
+<span id="cb1-81"><a href="#cb1-81" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-82"><a href="#cb1-82" aria-hidden="true" tabindex="-1"></a><span class="in">    "A $90^\\circ$ rotation requires geodesic / SLERP interpolation on $SO(3)$.",</span></span>
+<span id="cb1-83"><a href="#cb1-83" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. The $x$ and $y$ diagonal entries cancel out, destroying invertibility and orthogonality.",</span></span>
+<span id="cb1-84"><a href="#cb1-84" aria-hidden="true" tabindex="-1"></a><span class="in">    "The determinant becomes $0$, not $-1$.",</span></span>
+<span id="cb1-85"><a href="#cb1-85" aria-hidden="true" tabindex="-1"></a><span class="in">    "Quaternion SLERP follows a great-circle arc on $S^3$ and preserves orthogonality everywhere."</span></span>
+<span id="cb1-86"><a href="#cb1-86" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-87"><a href="#cb1-87" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-88"><a href="#cb1-88" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-89"><a href="#cb1-89" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-90"><a href="#cb1-90" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-91"><a href="#cb1-91" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q2"&gt;</span></span>
+<span id="cb1-92"><a href="#cb1-92" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-93"><a href="#cb1-93" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-94"><a href="#cb1-94" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P1 · Kinematics &amp; Singularities] Why does undamped Newton-Raphson IK $\\Delta\\mathbf{q} = \\mathbf{J}^\\top(\\mathbf{J}\\mathbf{J}^\\top)^{-1}\\mathbf{e}$ explode near a kinematic singularity, and how does Levenberg-Marquardt damped least squares fix it?",</span></span>
+<span id="cb1-95"><a href="#cb1-95" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-96"><a href="#cb1-96" aria-hidden="true" tabindex="-1"></a><span class="in">    "Near a singularity the smallest singular value $\\sigma_{\\min}(\\mathbf{J}) \\to 0$, sending $1/\\sigma_{\\min} \\to \\infty$; adding $\\lambda^2\\mathbf{I}$ bounds each inverse factor smoothly by $\\sigma_i / (\\sigma_i^2 + \\lambda^2)$.",</span></span>
+<span id="cb1-97"><a href="#cb1-97" aria-hidden="true" tabindex="-1"></a><span class="in">    "Because the manipulator inertia matrix $\\mathbf{M}(\\mathbf{q})$ becomes negative definite at singularities.",</span></span>
+<span id="cb1-98"><a href="#cb1-98" aria-hidden="true" tabindex="-1"></a><span class="in">    "Because $\\lambda^2\\mathbf{I}$ converts nonholonomic wheel constraints into holonomic constraints.",</span></span>
+<span id="cb1-99"><a href="#cb1-99" aria-hidden="true" tabindex="-1"></a><span class="in">    "Because $\\lambda^2\\mathbf{I}$ automatically re-normalizes Euler angles to avoid gimbal lock."</span></span>
+<span id="cb1-100"><a href="#cb1-100" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-101"><a href="#cb1-101" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 0,</span></span>
+<span id="cb1-102"><a href="#cb1-102" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "Damped least squares adds Tikhonov regularization $\\lambda^2\\|\\Delta\\mathbf{q}\\|^2$ to the IK subproblem, bounding joint-step norms when $\\mathbf{J}\\mathbf{J}^\\top$ loses rank.",</span></span>
+<span id="cb1-103"><a href="#cb1-103" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-104"><a href="#cb1-104" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. The SVD gain turns from $1/\\sigma_i$ (unbounded) into $\\sigma_i/(\\sigma_i^2+\\lambda^2) \\le 1/(2\\lambda)$.",</span></span>
+<span id="cb1-105"><a href="#cb1-105" aria-hidden="true" tabindex="-1"></a><span class="in">    "Kinetic-energy inertia matrices $\\mathbf{M}(\\mathbf{q})$ remain symmetric positive definite everywhere.",</span></span>
+<span id="cb1-106"><a href="#cb1-106" aria-hidden="true" tabindex="-1"></a><span class="in">    "Damping is purely numerical regularization of the linear least-squares step.",</span></span>
+<span id="cb1-107"><a href="#cb1-107" aria-hidden="true" tabindex="-1"></a><span class="in">    "IK error is defined via the $SE(3)$ logarithm map, not Euler angles."</span></span>
+<span id="cb1-108"><a href="#cb1-108" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-109"><a href="#cb1-109" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-110"><a href="#cb1-110" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-111"><a href="#cb1-111" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-112"><a href="#cb1-112" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-113"><a href="#cb1-113" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q3"&gt;</span></span>
+<span id="cb1-114"><a href="#cb1-114" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-115"><a href="#cb1-115" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-116"><a href="#cb1-116" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P1 · Vehicle &amp; Tire Modeling] Why must high-speed F1TENTH racing replace the kinematic bicycle model with a dynamic bicycle model plus Pacejka lateral tire forces?",</span></span>
+<span id="cb1-117"><a href="#cb1-117" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-118"><a href="#cb1-118" aria-hidden="true" tabindex="-1"></a><span class="in">    "At low speeds tires cannot roll, so the kinematic model cannot represent steering angles.",</span></span>
+<span id="cb1-119"><a href="#cb1-119" aria-hidden="true" tabindex="-1"></a><span class="in">    "At high lateral acceleration near the friction limit, tires develop nonzero slip angles $\\alpha$ (heading $\\neq$ velocity vector); the kinematic zero-slip assumption severely under-predicts understeer and drift.",</span></span>
+<span id="cb1-120"><a href="#cb1-120" aria-hidden="true" tabindex="-1"></a><span class="in">    "The kinematic bicycle ODE cannot be stepped with RK4.",</span></span>
+<span id="cb1-121"><a href="#cb1-121" aria-hidden="true" tabindex="-1"></a><span class="in">    "Pacejka eliminates all state variables so only throttle voltage is needed."</span></span>
+<span id="cb1-122"><a href="#cb1-122" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-123"><a href="#cb1-123" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 1,</span></span>
+<span id="cb1-124"><a href="#cb1-124" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "Kinematic models assume zero body-frame lateral velocity; Pacejka captures nonlinear lateral force saturation as a function of slip angle $\\alpha = \\operatorname{atan2}(v_y + l_f\\omega, v_x) - \\delta$.",</span></span>
+<span id="cb1-125"><a href="#cb1-125" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-126"><a href="#cb1-126" aria-hidden="true" tabindex="-1"></a><span class="in">    "The opposite is true: low speed is exactly where the zero-slip kinematic model excels.",</span></span>
+<span id="cb1-127"><a href="#cb1-127" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. This directly mirrors your `ApexPINN` insight regarding grip limits and out-of-distribution trajectory drift.",</span></span>
+<span id="cb1-128"><a href="#cb1-128" aria-hidden="true" tabindex="-1"></a><span class="in">    "RK4 integrates kinematic bicycle dynamics effortlessly.",</span></span>
+<span id="cb1-129"><a href="#cb1-129" aria-hidden="true" tabindex="-1"></a><span class="in">    "Pacejka explicitly depends on normal load, friction coefficient, and tire slip angle."</span></span>
+<span id="cb1-130"><a href="#cb1-130" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-131"><a href="#cb1-131" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-132"><a href="#cb1-132" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-133"><a href="#cb1-133" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-134"><a href="#cb1-134" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-135"><a href="#cb1-135" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q4"&gt;</span></span>
+<span id="cb1-136"><a href="#cb1-136" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-137"><a href="#cb1-137" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-138"><a href="#cb1-138" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P2 · Numerical Integrators] Over 1,000 steps on an undamped pendulum, why does Explicit Euler blow up in energy while Semi-Implicit Symplectic Euler keeps energy bounded?",</span></span>
+<span id="cb1-139"><a href="#cb1-139" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-140"><a href="#cb1-140" aria-hidden="true" tabindex="-1"></a><span class="in">    "For purely imaginary eigenvalues $\\lambda = \\pm i\\omega$, Explicit Euler has amplification factor $|1 + i\\omega\\Delta t| &gt; 1$, pumping artificial energy each step; Symplectic Euler preserves phase-space area (a modified Hamiltonian).",</span></span>
+<span id="cb1-141"><a href="#cb1-141" aria-hidden="true" tabindex="-1"></a><span class="in">    "Symplectic Euler injects infinite numerical damping that stops the pendulum immediately.",</span></span>
+<span id="cb1-142"><a href="#cb1-142" aria-hidden="true" tabindex="-1"></a><span class="in">    "Explicit Euler has $O(\\Delta t^4)$ local truncation error, worse than Symplectic Euler's $O(\\Delta t)$.",</span></span>
+<span id="cb1-143"><a href="#cb1-143" aria-hidden="true" tabindex="-1"></a><span class="in">    "Only Backward Euler is bounded on the imaginary axis; Symplectic Euler also explodes."</span></span>
+<span id="cb1-144"><a href="#cb1-144" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-145"><a href="#cb1-145" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 0,</span></span>
+<span id="cb1-146"><a href="#cb1-146" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "Linearized oscillators lie on the imaginary axis, right outside Explicit Euler's stability disk; Symplectic Euler updates velocity first then position, preserving symplectic area.",</span></span>
+<span id="cb1-147"><a href="#cb1-147" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-148"><a href="#cb1-148" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. Structure preservation, not merely local truncation order, governs long-horizon energy stability.",</span></span>
+<span id="cb1-149"><a href="#cb1-149" aria-hidden="true" tabindex="-1"></a><span class="in">    "Backward Euler adds artificial damping; Symplectic Euler is non-dissipative.",</span></span>
+<span id="cb1-150"><a href="#cb1-150" aria-hidden="true" tabindex="-1"></a><span class="in">    "Explicit Euler is first-order $O(\\Delta t)$, not fourth-order.",</span></span>
+<span id="cb1-151"><a href="#cb1-151" aria-hidden="true" tabindex="-1"></a><span class="in">    "For $\\omega\\Delta t &lt; 2$, Symplectic Euler remains bounded indefinitely."</span></span>
+<span id="cb1-152"><a href="#cb1-152" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-153"><a href="#cb1-153" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-154"><a href="#cb1-154" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-155"><a href="#cb1-155" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-156"><a href="#cb1-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-157"><a href="#cb1-157" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q5"&gt;</span></span>
+<span id="cb1-158"><a href="#cb1-158" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-159"><a href="#cb1-159" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-160"><a href="#cb1-160" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P2 · Delay &amp; Phase Margin] On the real TurtleBot4 `macfirst_floor_take_1` bag, actuator response shows a dead-time lag $t_d \\approx 0.18\\text{ s}$. What does $e^{-s t_d}$ do in the frequency domain, and why does increasing proportional gain $K_p$ trigger weaving oscillation?",</span></span>
+<span id="cb1-161"><a href="#cb1-161" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-162"><a href="#cb1-162" aria-hidden="true" tabindex="-1"></a><span class="in">    "It adds a constant $-18^\\circ$ phase shift at all frequencies while amplifying sensor quantization noise.",</span></span>
+<span id="cb1-163"><a href="#cb1-163" aria-hidden="true" tabindex="-1"></a><span class="in">    "It preserves unit magnitude ($|e^{-j\\omega t_d}|=1$) while adding phase lag $-\\omega t_d$ proportional to frequency; raising $K_p$ pushes crossover $\\omega_c$ higher until phase margin hits $\\le 0$.",</span></span>
+<span id="cb1-164"><a href="#cb1-164" aria-hidden="true" tabindex="-1"></a><span class="in">    "It attenuates magnitude by $e^{-\\omega t_d}$, making the robot too sluggish to turn.",</span></span>
+<span id="cb1-165"><a href="#cb1-165" aria-hidden="true" tabindex="-1"></a><span class="in">    "Pure dead time affects only steady-state error and never destabilizes closed-loop poles."</span></span>
+<span id="cb1-166"><a href="#cb1-166" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-167"><a href="#cb1-167" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 1,</span></span>
+<span id="cb1-168"><a href="#cb1-168" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "A pure delay adds $-\\omega t_d$ radians of phase lag without any high-frequency gain roll-off, rapidly eroding phase margin as loop bandwidth increases.",</span></span>
+<span id="cb1-169"><a href="#cb1-169" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-170"><a href="#cb1-170" aria-hidden="true" tabindex="-1"></a><span class="in">    "Phase lag grows linearly with $\\omega$; it is not constant.",</span></span>
+<span id="cb1-171"><a href="#cb1-171" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. That is why delayed actuators demand Smith predictors or MPC forward state prediction.",</span></span>
+<span id="cb1-172"><a href="#cb1-172" aria-hidden="true" tabindex="-1"></a><span class="in">    "Unlike a low-pass filter, pure delay keeps gain equal to 1 at every frequency.",</span></span>
+<span id="cb1-173"><a href="#cb1-173" aria-hidden="true" tabindex="-1"></a><span class="in">    "Delay introduces infinitely many roots via $e^{-s t_d}$ and pushes dominant poles into the right-half plane."</span></span>
+<span id="cb1-174"><a href="#cb1-174" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-175"><a href="#cb1-175" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-176"><a href="#cb1-176" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-177"><a href="#cb1-177" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-178"><a href="#cb1-178" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-179"><a href="#cb1-179" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q6"&gt;</span></span>
+<span id="cb1-180"><a href="#cb1-180" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-181"><a href="#cb1-181" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-182"><a href="#cb1-182" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P2 · Collocation &amp; MPPI] Why did soft-penalty PINN collocation (`M1` in `ApexPINN`) stall on rate recovery while Direct Collocation succeeds in robotics, and what is MPPI's key advantage over iLQR?",</span></span>
+<span id="cb1-183"><a href="#cb1-183" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-184"><a href="#cb1-184" aria-hidden="true" tabindex="-1"></a><span class="in">    "Direct Collocation enforces discrete dynamics as hard equality constraints solved via KKT/SQP rather than competing soft weights; MPPI is derivative-free and parallelizes cleanly over non-smooth obstacle costs.",</span></span>
+<span id="cb1-185"><a href="#cb1-185" aria-hidden="true" tabindex="-1"></a><span class="in">    "Direct Collocation replaces the physics ODE with a black-box MLP; MPPI works only on 1D linear systems.",</span></span>
+<span id="cb1-186"><a href="#cb1-186" aria-hidden="true" tabindex="-1"></a><span class="in">    "PINN collocation and Direct Collocation are mathematically identical with different library names.",</span></span>
+<span id="cb1-187"><a href="#cb1-187" aria-hidden="true" tabindex="-1"></a><span class="in">    "MPPI analytically inverts the Hessian to guarantee a unique global optimum without sampling."</span></span>
+<span id="cb1-188"><a href="#cb1-188" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-189"><a href="#cb1-189" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 0,</span></span>
+<span id="cb1-190"><a href="#cb1-190" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "Hard defect constraints decouple feasibility from objective scaling, while MPPI's path-integral sampling handles discontinuous contact/collision costs natively.",</span></span>
+<span id="cb1-191"><a href="#cb1-191" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-192"><a href="#cb1-192" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. This bridges your `ApexPINN` `S1` negative result directly to robotics trajectory optimization.",</span></span>
+<span id="cb1-193"><a href="#cb1-193" aria-hidden="true" tabindex="-1"></a><span class="in">    "Direct Collocation enforces explicit physics defects as hard constraints; MPPI shines on nonlinear non-smooth problems.",</span></span>
+<span id="cb1-194"><a href="#cb1-194" aria-hidden="true" tabindex="-1"></a><span class="in">    "Soft penalty balancing and constrained KKT optimization behave completely differently in conditioning.",</span></span>
+<span id="cb1-195"><a href="#cb1-195" aria-hidden="true" tabindex="-1"></a><span class="in">    "MPPI avoids Hessians and relies on importance-weighted trajectory rollouts."</span></span>
+<span id="cb1-196"><a href="#cb1-196" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-197"><a href="#cb1-197" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-198"><a href="#cb1-198" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-199"><a href="#cb1-199" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-200"><a href="#cb1-200" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-201"><a href="#cb1-201" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q7"&gt;</span></span>
+<span id="cb1-202"><a href="#cb1-202" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-203"><a href="#cb1-203" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-204"><a href="#cb1-204" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P3 · Filter Consistency] In a 3-DOF planar state estimator ($d=3$), you observe an average **NEES** of $\\overline{\\text{NEES}} = 18$. What calibration failure (analogous to `ApexPINN` interval coverage) does this indicate?",</span></span>
+<span id="cb1-205"><a href="#cb1-205" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-206"><a href="#cb1-206" aria-hidden="true" tabindex="-1"></a><span class="in">    "The filter is **overconfident**: its covariance matrix $\\mathbf{P}$ is far too small relative to actual estimation errors.",</span></span>
+<span id="cb1-207"><a href="#cb1-207" aria-hidden="true" tabindex="-1"></a><span class="in">    "The filter is **underconfident**: process and measurement covariances $\\mathbf{Q}, \\mathbf{R}$ are overly inflated.",</span></span>
+<span id="cb1-208"><a href="#cb1-208" aria-hidden="true" tabindex="-1"></a><span class="in">    "The filter has achieved the Cramér-Rao lower bound.",</span></span>
+<span id="cb1-209"><a href="#cb1-209" aria-hidden="true" tabindex="-1"></a><span class="in">    "LiDAR update frequency exceeds odometry frequency, which is harmless."</span></span>
+<span id="cb1-210"><a href="#cb1-210" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-211"><a href="#cb1-211" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 0,</span></span>
+<span id="cb1-212"><a href="#cb1-212" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "For a consistent Gaussian estimator in dimension $d$, $\\mathbb{E}[\\mathbf{e}^\\top\\mathbf{P}^{-1}\\mathbf{e}] = d$; $\\overline{\\text{NEES}} \\gg d$ proves severe covariance underestimation.",</span></span>
+<span id="cb1-213"><a href="#cb1-213" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-214"><a href="#cb1-214" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. Fix by increasing $\\mathbf{Q}$, auditing Jacobians, or switching to ES-EKF / UKF.",</span></span>
+<span id="cb1-215"><a href="#cb1-215" aria-hidden="true" tabindex="-1"></a><span class="in">    "An underconfident filter produces $\\overline{\\text{NEES}} \\ll d$.",</span></span>
+<span id="cb1-216"><a href="#cb1-216" aria-hidden="true" tabindex="-1"></a><span class="in">    "Consistency requires $\\overline{\\text{NEES}} \\approx d = 3$, not $18$.",</span></span>
+<span id="cb1-217"><a href="#cb1-217" aria-hidden="true" tabindex="-1"></a><span class="in">    "Asynchronous sensor rates do not alter the consistency expectation of a properly modeled filter."</span></span>
+<span id="cb1-218"><a href="#cb1-218" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-219"><a href="#cb1-219" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-220"><a href="#cb1-220" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-221"><a href="#cb1-221" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-222"><a href="#cb1-222" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-223"><a href="#cb1-223" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q8"&gt;</span></span>
+<span id="cb1-224"><a href="#cb1-224" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-225"><a href="#cb1-225" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-226"><a href="#cb1-226" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P3 · Banana Distribution &amp; Multimodality] A robot undergoes large heading uncertainty along a curve (forming a banana distribution) and is later kidnapped inside a symmetric multi-door hallway. Which pairing is right?",</span></span>
+<span id="cb1-227"><a href="#cb1-227" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-228"><a href="#cb1-228" aria-hidden="true" tabindex="-1"></a><span class="in">    "A Lie-group `SE(2)` Gaussian captures the curved banana distribution via $\\exp$, while a Particle Filter (MCL) maintains multimodal hypotheses through hallway symmetry.",</span></span>
+<span id="cb1-229"><a href="#cb1-229" aria-hidden="true" tabindex="-1"></a><span class="in">    "A Particle Filter is strictly unimodal; only linear KF handles multiple hallway candidates.",</span></span>
+<span id="cb1-230"><a href="#cb1-230" aria-hidden="true" tabindex="-1"></a><span class="in">    "Running more EKF Gauss-Newton iterations splits a Gaussian into two disconnected modes.",</span></span>
+<span id="cb1-231"><a href="#cb1-231" aria-hidden="true" tabindex="-1"></a><span class="in">    "Wrapping angles into $[0, 2\\pi)$ bends a Cartesian covariance ellipse into a banana."</span></span>
+<span id="cb1-232"><a href="#cb1-232" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-233"><a href="#cb1-233" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 0,</span></span>
+<span id="cb1-234"><a href="#cb1-234" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "Unimodal Gaussians cannot represent separated hypotheses, and Cartesian covariance ellipses stay straight; `SE(2)` exponential coordinates curve them, while particles represent arbitrary multimodality.",</span></span>
+<span id="cb1-235"><a href="#cb1-235" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-236"><a href="#cb1-236" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. That is why practical stacks combine global MCL/relocalization with local ES-EKF or factor-graph tracking.",</span></span>
+<span id="cb1-237"><a href="#cb1-237" aria-hidden="true" tabindex="-1"></a><span class="in">    "Particle filters exist precisely for non-parametric multimodal posteriors.",</span></span>
+<span id="cb1-238"><a href="#cb1-238" aria-hidden="true" tabindex="-1"></a><span class="in">    "A Gaussian density is strictly unimodal and log-concave regardless of iterations.",</span></span>
+<span id="cb1-239"><a href="#cb1-239" aria-hidden="true" tabindex="-1"></a><span class="in">    "Angle wrapping changes the boundary cut, not the straight principal axes of a Cartesian ellipse."</span></span>
+<span id="cb1-240"><a href="#cb1-240" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-241"><a href="#cb1-241" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-242"><a href="#cb1-242" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-243"><a href="#cb1-243" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-244"><a href="#cb1-244" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-245"><a href="#cb1-245" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q9"&gt;</span></span>
+<span id="cb1-246"><a href="#cb1-246" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-247"><a href="#cb1-247" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-248"><a href="#cb1-248" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P3 · ICP &amp; Factor Graphs] Why is the Gauss-Newton information matrix $\\mathbf{H} = \\mathbf{J}^\\top\\boldsymbol{\\Sigma}^{-1}\\mathbf{J}$ sparse in Pose-Graph SLAM, and why must SVD-based ICP inspect $\\det(\\mathbf{U}\\mathbf{V}^\\top)$?",</span></span>
+<span id="cb1-249"><a href="#cb1-249" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-250"><a href="#cb1-250" aria-hidden="true" tabindex="-1"></a><span class="in">    "Each factor links only two poses so almost all off-diagonal blocks of $\\mathbf{H}$ are zero; SVD can return an improper reflection ($\\det = -1$) unless the last column sign is flipped.",</span></span>
+<span id="cb1-251"><a href="#cb1-251" aria-hidden="true" tabindex="-1"></a><span class="in">    "Every pose connects only to the map origin; checking $\\det$ prevents division by zero.",</span></span>
+<span id="cb1-252"><a href="#cb1-252" aria-hidden="true" tabindex="-1"></a><span class="in">    "Filtering preserves sparsity while smoothing fills $\\mathbf{H}$ densely; SVD guarantees $\\det = +1$ automatically.",</span></span>
+<span id="cb1-253"><a href="#cb1-253" aria-hidden="true" tabindex="-1"></a><span class="in">    "$\\mathbf{H}$ is strictly diagonal; $\\det$ projects 3D clouds into 2D."</span></span>
+<span id="cb1-254"><a href="#cb1-254" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-255"><a href="#cb1-255" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 0,</span></span>
+<span id="cb1-256"><a href="#cb1-256" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "Pairwise odometry and loop-closure factors induce graph sparsity amenable to fast sparse Cholesky; Umeyama/Kabsch SVD enforces $SO(d)$ by guarding against $\\det = -1$.",</span></span>
+<span id="cb1-257"><a href="#cb1-257" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-258"><a href="#cb1-258" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. This sparsity is the computational backbone of GTSAM and Ceres Solver.",</span></span>
+<span id="cb1-259"><a href="#cb1-259" aria-hidden="true" tabindex="-1"></a><span class="in">    "Connecting only to the origin cannot encode relative odometry or loop closures.",</span></span>
+<span id="cb1-260"><a href="#cb1-260" aria-hidden="true" tabindex="-1"></a><span class="in">    "The reverse is true: EKF marginalization produces dense covariance matrices, and raw SVD can reflect.",</span></span>
+<span id="cb1-261"><a href="#cb1-261" aria-hidden="true" tabindex="-1"></a><span class="in">    "Consecutive and loop-closure edges populate nonzero off-diagonal blocks."</span></span>
+<span id="cb1-262"><a href="#cb1-262" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-263"><a href="#cb1-263" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-264"><a href="#cb1-264" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-265"><a href="#cb1-265" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-266"><a href="#cb1-266" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-267"><a href="#cb1-267" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q10"&gt;</span></span>
+<span id="cb1-268"><a href="#cb1-268" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-269"><a href="#cb1-269" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-270"><a href="#cb1-270" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P4 · Modern C++17 &amp; Eigen3] Inside a 500 Hz control loop, which `Eigen3` line is a silent dangling-reference bug?",</span></span>
+<span id="cb1-271"><a href="#cb1-271" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-272"><a href="#cb1-272" aria-hidden="true" tabindex="-1"></a><span class="in">    "`Eigen::Matrix3d C = A * B;`",</span></span>
+<span id="cb1-273"><a href="#cb1-273" aria-hidden="true" tabindex="-1"></a><span class="in">    "`auto C = A * B + D;` (where `A, B, D` are locals/temporaries mutated or destroyed before `C` is read)",</span></span>
+<span id="cb1-274"><a href="#cb1-274" aria-hidden="true" tabindex="-1"></a><span class="in">    "`C.noalias() = A * B;` (where `C` is preallocated and does not alias `A` or `B`)",</span></span>
+<span id="cb1-275"><a href="#cb1-275" aria-hidden="true" tabindex="-1"></a><span class="in">    "`Eigen::Map&lt;const Eigen::VectorXd&gt; v(ptr, n);` (while `ptr` outlives `v`)"</span></span>
+<span id="cb1-276"><a href="#cb1-276" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-277"><a href="#cb1-277" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 1,</span></span>
+<span id="cb1-278"><a href="#cb1-278" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "`Eigen` builds lazy expression templates: `auto` stores references to operands instead of evaluating the matrix product into owning storage.",</span></span>
+<span id="cb1-279"><a href="#cb1-279" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-280"><a href="#cb1-280" aria-hidden="true" tabindex="-1"></a><span class="in">    "Naming the concrete type `Eigen::Matrix3d` forces immediate evaluation safely.",</span></span>
+<span id="cb1-281"><a href="#cb1-281" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. Always declare the owning matrix type explicitly or call `.eval()` when you need an evaluated copy.",</span></span>
+<span id="cb1-282"><a href="#cb1-282" aria-hidden="true" tabindex="-1"></a><span class="in">    "`.noalias()` safely skips the temporary allocation when destination and sources do not overlap.",</span></span>
+<span id="cb1-283"><a href="#cb1-283" aria-hidden="true" tabindex="-1"></a><span class="in">    "`Eigen::Map` is the idiomatic zero-copy view when lifetime bounds are honored."</span></span>
+<span id="cb1-284"><a href="#cb1-284" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-285"><a href="#cb1-285" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-286"><a href="#cb1-286" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-287"><a href="#cb1-287" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-288"><a href="#cb1-288" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-289"><a href="#cb1-289" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q11"&gt;</span></span>
+<span id="cb1-290"><a href="#cb1-290" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-291"><a href="#cb1-291" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-292"><a href="#cb1-292" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P4 · ROS 2 DDS QoS] `ros2 topic hz /scan` confirms LiDAR messages arrive at 10 Hz, yet your C++ `rclcpp` subscriber callback never fires. What is the most likely ROS 2 root cause?",</span></span>
+<span id="cb1-293"><a href="#cb1-293" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-294"><a href="#cb1-294" aria-hidden="true" tabindex="-1"></a><span class="in">    "The subscriber uses default `RELIABLE` QoS while the publisher/bag uses `BEST_EFFORT` (`SensorDataQoS`), causing DDS to silently refuse matching.",</span></span>
+<span id="cb1-295"><a href="#cb1-295" aria-hidden="true" tabindex="-1"></a><span class="in">    "`sensor_msgs::msg::LaserScan` is only supported in Python `rclpy`.",</span></span>
+<span id="cb1-296"><a href="#cb1-296" aria-hidden="true" tabindex="-1"></a><span class="in">    "The Linux kernel drops `LaserScan` UDP packets by default.",</span></span>
+<span id="cb1-297"><a href="#cb1-297" aria-hidden="true" tabindex="-1"></a><span class="in">    "`use_sim_time` must always be `true` for real-robot bags."</span></span>
+<span id="cb1-298"><a href="#cb1-298" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-299"><a href="#cb1-299" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 0,</span></span>
+<span id="cb1-300"><a href="#cb1-300" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "Under DDS QoS rules, a **`BEST_EFFORT` publisher cannot match a `RELIABLE` subscriber**. Real sensor bags such as TurtleBot4 `take_1` record `/scan` with `SensorDataQoS` (`BEST_EFFORT`).",</span></span>
+<span id="cb1-301"><a href="#cb1-301" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-302"><a href="#cb1-302" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. Matching `rclcpp::SensorDataQoS()` immediately restores callback delivery.",</span></span>
+<span id="cb1-303"><a href="#cb1-303" aria-hidden="true" tabindex="-1"></a><span class="in">    "`rclcpp` is ROS 2's first-class native C++ client library supporting all message types.",</span></span>
+<span id="cb1-304"><a href="#cb1-304" aria-hidden="true" tabindex="-1"></a><span class="in">    "There is no kernel filter on ROS 2 message types.",</span></span>
+<span id="cb1-305"><a href="#cb1-305" aria-hidden="true" tabindex="-1"></a><span class="in">    "`use_sim_time` depends on whether a `/clock` topic is published (Gazebo vs. real bag)."</span></span>
+<span id="cb1-306"><a href="#cb1-306" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-307"><a href="#cb1-307" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-308"><a href="#cb1-308" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-309"><a href="#cb1-309" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span>
+<span id="cb1-310"><a href="#cb1-310" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-311"><a href="#cb1-311" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;fieldset class="robotics-quiz" data-quiz-id="cap_q12"&gt;</span></span>
+<span id="cb1-312"><a href="#cb1-312" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;script type="application/json" class="quiz-data"&gt;</span></span>
+<span id="cb1-313"><a href="#cb1-313" aria-hidden="true" tabindex="-1"></a><span class="in">{</span></span>
+<span id="cb1-314"><a href="#cb1-314" aria-hidden="true" tabindex="-1"></a><span class="in">  "prompt": "[P4 · REP-105 `tf2` Tree] Why does ROS 2 maintain `map -&gt; odom -&gt; base_link` instead of letting the localizer publish `map -&gt; base_link` directly?",</span></span>
+<span id="cb1-315"><a href="#cb1-315" aria-hidden="true" tabindex="-1"></a><span class="in">  "options": [</span></span>
+<span id="cb1-316"><a href="#cb1-316" aria-hidden="true" tabindex="-1"></a><span class="in">    "To preserve a smooth, jump-free local `odom -&gt; base_link` frame for high-rate control/deskewing while absorbing discrete global localization corrections into `map -&gt; odom`, keeping a single parent per frame.",</span></span>
+<span id="cb1-317"><a href="#cb1-317" aria-hidden="true" tabindex="-1"></a><span class="in">    "Because `tf2` forbids trees shallower than three nodes.",</span></span>
+<span id="cb1-318"><a href="#cb1-318" aria-hidden="true" tabindex="-1"></a><span class="in">    "Because hardware encoders natively output coordinates in the `map` frame.",</span></span>
+<span id="cb1-319"><a href="#cb1-319" aria-hidden="true" tabindex="-1"></a><span class="in">    "To double the localization error intentionally for stress testing."</span></span>
+<span id="cb1-320"><a href="#cb1-320" aria-hidden="true" tabindex="-1"></a><span class="in">  ],</span></span>
+<span id="cb1-321"><a href="#cb1-321" aria-hidden="true" tabindex="-1"></a><span class="in">  "answer": 0,</span></span>
+<span id="cb1-322"><a href="#cb1-322" aria-hidden="true" tabindex="-1"></a><span class="in">  "summary": "Having two nodes publish to `base_link` violates the single-parent tree invariant; splitting `map -&gt; odom` decouples discrete global corrections from continuous local motion.",</span></span>
+<span id="cb1-323"><a href="#cb1-323" aria-hidden="true" tabindex="-1"></a><span class="in">  "explanations": [</span></span>
+<span id="cb1-324"><a href="#cb1-324" aria-hidden="true" tabindex="-1"></a><span class="in">    "Correct. That is precisely why `pf.py` computes `fix_map_to_odom_transform` instead of overwriting `odom -&gt; base_link`.",</span></span>
+<span id="cb1-325"><a href="#cb1-325" aria-hidden="true" tabindex="-1"></a><span class="in">    "`tf2` supports trees of any depth.",</span></span>
+<span id="cb1-326"><a href="#cb1-326" aria-hidden="true" tabindex="-1"></a><span class="in">    "Encoders and IMUs measure relative motion only and cannot observe the global `map` frame.",</span></span>
+<span id="cb1-327"><a href="#cb1-327" aria-hidden="true" tabindex="-1"></a><span class="in">    "The split eliminates controller jerk rather than magnifying error."</span></span>
+<span id="cb1-328"><a href="#cb1-328" aria-hidden="true" tabindex="-1"></a><span class="in">  ]</span></span>
+<span id="cb1-329"><a href="#cb1-329" aria-hidden="true" tabindex="-1"></a><span class="in">}</span></span>
+<span id="cb1-330"><a href="#cb1-330" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/script&gt;</span></span>
+<span id="cb1-331"><a href="#cb1-331" aria-hidden="true" tabindex="-1"></a><span class="in">&lt;/fieldset&gt;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+</div></div></div></div></div>
+</div> <!-- /content -->
+
+
+
+
+</body></html>
