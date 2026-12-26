@@ -86,9 +86,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-b417c784ba0b1987478d48c30c8130de.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-75675263c98d62abc1d190f549165167.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-b417c784ba0b1987478d48c30c8130de.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-3030891c198aff00c78eab1e2604423d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-d1ceea26494cdd410e95548d2245eb4d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-3030891c198aff00c78eab1e2604423d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -117,6 +117,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   }
 }</script>
 <script defer="" src="assets/katex/contrib/auto-render.min.js"></script>
+<script defer="" src="assets/lessons/guide.js"></script>
 
   <script>window.backupDefine = window.define; window.define = undefined;</script><script src="assets/katex/katex.min.js"></script>
   <script>document.addEventListener("DOMContentLoaded", function () {
@@ -544,6 +545,21 @@ window.Quarto = {
 <div class="bridge-note">
 <p><strong>Why zero shortcuts?</strong> Typical robotics tutorials start by asking you to copy <code>ros2 launch nav2_bringup</code> or call <code>scipy.spatial.transform.Rotation</code>. This curriculum takes the opposite route: <strong>derive every equation from first principles -&gt; validate it in live Python/C++ simulations against real <code>.db3</code> bag telemetry -&gt; break intuition interactively inside browser HTML5 <code>&lt;canvas&gt;</code> sandboxes -&gt; pass 52 self-grading quiz questions and 4 automated homework suites (including strict <code>EIGEN_RUNTIME_NO_MALLOC</code> zero-heap-allocation C++17 checks).</strong></p>
 </div>
+<div class="bridge-note">
+<p><strong>Interactive worked examples</strong></p>
+<p>Choose a question, predict what will change, then move the slider. Each example links back to its source section and the original lab. The small numerical examples illustrate the equations. The chapter experiments identify the measured data they use.</p>
+<ul>
+<li><a href="./01_p1_rigid_body_lie_groups.html#study-arc">01 · Why does forward motion produce sideways displacement in a turn?</a></li>
+<li><a href="./02_p1_kinematics_and_dynamics.html#study-arm">02 · Why is it hard to retract a straight arm?</a></li>
+<li><a href="./03_p2_integrators_feedback_lqr.html#study-delay">03 · How much phase margin does 0.1 s of delay cost?</a></li>
+<li><a href="./04_p2_trajopt_mpc_contact.html#study-mppi">04 · How does temperature change the winning trajectory’s weight?</a></li>
+<li><a href="./05_p3_bayesian_filters_ekf_pf.html#study-kf">05 · Which way does the estimate move as sensor noise increases?</a></li>
+<li><a href="./06_p3_lidar_icp_factor_graphs.html#study-huber">06 · Does a tenfold increase in error give an outlier ten times the influence?</a></li>
+<li><a href="./07_p4_modern_cpp_eigen.html#study-layout">07 · How far apart are x and y in memory?</a></li>
+<li><a href="./08_p4_ros2_realtime_f1tenth.html#study-ttc">08 · Why do equally distant LiDAR returns produce different braking decisions?</a></li>
+</ul>
+<p>For a local build, check the resource audit below. Optional readings that are absent appear as <em>missing</em>.</p>
+</div>
 <section id="learning-sequence-strictly-p1---p2---p3---p4" class="level2">
 <h2 class="anchored" data-anchor-id="learning-sequence-strictly-p1---p2---p3---p4">Learning Sequence: Strictly <code>P1 -&gt; P2 -&gt; P3 -&gt; P4</code></h2>
 <pre class="mermaid"><code>flowchart TD
@@ -756,22 +772,22 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
 <td style="text-align: left;"><strong>P1</strong></td>
 <td style="text-align: left;"><code>MR.pdf</code></td>
 <td style="text-align: left;">Lynch &amp; Park, <em>Modern Robotics</em> Preprint</td>
-<td style="text-align: right;">6.88 MB</td>
-<td style="text-align: left;"><code>ba8b441e9701</code></td>
+<td style="text-align: right;"><em>missing</em></td>
+<td style="text-align: left;"><code>-</code></td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><strong>P1</strong></td>
 <td style="text-align: left;"><code>sola_micro_lie_theory.pdf</code></td>
 <td style="text-align: left;">Joan Sola et al., <em>A micro Lie theory for state estimation in robotics</em></td>
-<td style="text-align: right;">1.50 MB</td>
-<td style="text-align: left;"><code>93190a60ad5f</code></td>
+<td style="text-align: right;"><em>missing</em></td>
+<td style="text-align: left;"><code>-</code></td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong>P3</strong></td>
 <td style="text-align: left;"><code>barfoot_ser24.pdf</code></td>
 <td style="text-align: left;">Tim Barfoot, <em>State Estimation for Robotics</em> (2nd Ed., 2024)</td>
-<td style="text-align: right;">7.73 MB</td>
-<td style="text-align: left;"><code>de055aa36157</code></td>
+<td style="text-align: right;"><em>missing</em></td>
+<td style="text-align: left;"><code>-</code></td>
 </tr>
 </tbody>
 </table>
@@ -804,31 +820,31 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
 <td style="text-align: left;"><strong>P2</strong></td>
 <td style="text-align: left;"><code>resources/repos/cmu_16_745_notebooks</code></td>
 <td style="text-align: left;">CMU 16-745 Optimal Control &amp; RL official lecture notebooks</td>
-<td style="text-align: left;"><code>e7c23f6</code></td>
+<td style="text-align: left;"><em>missing</em></td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong>P2</strong></td>
 <td style="text-align: left;"><code>resources/repos/cmu_16_745_hw/HW1_S25</code></td>
 <td style="text-align: left;">CMU 16-745 Spring 2025 Homework 1</td>
-<td style="text-align: left;"><code>03baff8</code></td>
+<td style="text-align: left;"><em>missing</em></td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><strong>P2</strong></td>
 <td style="text-align: left;"><code>resources/repos/cmu_16_745_hw/HW2_S25</code></td>
 <td style="text-align: left;">CMU 16-745 Spring 2025 Homework 2</td>
-<td style="text-align: left;"><code>ae7459a</code></td>
+<td style="text-align: left;"><em>missing</em></td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong>P2</strong></td>
 <td style="text-align: left;"><code>resources/repos/cmu_16_745_hw/HW3_S25</code></td>
 <td style="text-align: left;">CMU 16-745 Spring 2025 Homework 3</td>
-<td style="text-align: left;"><code>8af0dd7</code></td>
+<td style="text-align: left;"><em>missing</em></td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><strong>P2</strong></td>
 <td style="text-align: left;"><code>resources/repos/cmu_16_745_hw/HW4_S25</code></td>
 <td style="text-align: left;">CMU 16-745 Spring 2025 Homework 4</td>
-<td style="text-align: left;"><code>a96646e</code></td>
+<td style="text-align: left;"><em>missing</em></td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong>P2/P3</strong></td>
@@ -840,13 +856,13 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
 <td style="text-align: left;"><strong>P4</strong></td>
 <td style="text-align: left;"><code>resources/repos/kinematic-icp</code></td>
 <td style="text-align: left;">PRBonn (Stachniss/Vizzo) Modern C++17 + Eigen3 LiDAR odometry</td>
-<td style="text-align: left;"><code>d5b513e</code></td>
+<td style="text-align: left;"><em>missing</em></td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong>P4</strong></td>
 <td style="text-align: left;"><code>resources/repos/f1tenth_gym</code></td>
 <td style="text-align: left;">F1TENTH 1:10 autonomous racing simulation environment</td>
-<td style="text-align: left;"><code>4fdb9c7</code></td>
+<td style="text-align: left;"><em>missing</em></td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><strong>P4</strong></td>
@@ -858,7 +874,7 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
 <td style="text-align: left;"><strong>P4</strong></td>
 <td style="text-align: left;"><code>resources/repos/f1tenth_labs</code></td>
 <td style="text-align: left;">F1TENTH ROS course lab skeletons &amp; LaTeX handouts</td>
-<td style="text-align: left;"><code>1100e4c</code></td>
+<td style="text-align: left;"><em>missing</em></td>
 </tr>
 </tbody>
 </table>
@@ -983,6 +999,17 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
     }
   }
 
+  // Quiz strings mix TeX, emphasis and C++ templates such as unique_ptr<Msg>.
+  // Escape first so the browser cannot interpret type parameters as elements.
+  function formatText(value) {
+    const span = document.createElement("span");
+    span.textContent = value;
+    return span.innerHTML
+      .replace(/&lt;(\/?strong)&gt;/g, "<$1>")
+      .replace(/\x60([^\x60]+)\x60/g, "<code>$1</code>")
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  }
+
   function loadState() {
     try {
       return JSON.parse(localStorage.getItem(PAGE_KEY) || "{}");
@@ -1045,15 +1072,16 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
     });
 
     const letters = ["A", "B", "C", "D", "E", "F"];
+    const summary = formatText(data.summary || "");
     let html = isCorrect
-      ? `<strong>✓ Correct (Selected ${letters[selectedIdx]})</strong>: ${data.summary || ""}`
-      : `<strong>✗ Incorrect (You selected ${letters[selectedIdx]}; correct answer is ${letters[data.answer]})</strong>: ${data.summary || ""}`;
+      ? `<strong>✓ Correct (Selected ${letters[selectedIdx]})</strong>: ${summary}`
+      : `<strong>✗ Incorrect (You selected ${letters[selectedIdx]}; correct answer is ${letters[data.answer]})</strong>: ${summary}`;
 
     if (Array.isArray(data.explanations) && data.explanations.length > 0) {
       html += `<ul class="quiz-opt-breakdown">`;
       data.explanations.forEach((exp, idx) => {
         const tag = idx === data.answer ? " (Correct)" : "";
-        html += `<li><strong>${letters[idx]}${tag}:</strong> ${exp}</li>`;
+        html += `<li><strong>${letters[idx]}${tag}:</strong> ${formatText(exp)}</li>`;
       });
       html += `</ul>`;
     }
@@ -1117,7 +1145,7 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
 
       const letters = ["A", "B", "C", "D", "E", "F"];
       const legend = document.createElement("legend");
-      legend.innerHTML = data.prompt;
+      legend.innerHTML = formatText(data.prompt);
       fs.appendChild(legend);
 
       const optsDiv = document.createElement("div");
@@ -1131,7 +1159,7 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
         radio.value = String(idx);
         const span = document.createElement("span");
         span.className = "opt-label";
-        span.innerHTML = `<strong>${letters[idx]}.</strong> ${optText}`;
+        span.innerHTML = `<strong>${letters[idx]}.</strong> ${formatText(optText)}`;
         lbl.appendChild(radio);
         lbl.appendChild(span);
         optsDiv.appendChild(lbl);
@@ -1152,6 +1180,29 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
       fs.appendChild(fb);
 
       renderMath(fs);
+
+      // Leave the capstone and persisted grading contract unchanged.
+      if (!qid.startsWith("cap_")) {
+        const practice = document.createElement("button");
+        practice.type = "button";
+        practice.className = "lab-btn-secondary quiz-practice";
+        practice.textContent = "Try without scoring";
+        actions.prepend(practice);
+        practice.addEventListener("click", () => {
+          const checked = fs.querySelector("input:checked");
+          fs.querySelectorAll(".quiz-option").forEach(label => label.classList.remove("is-correct", "is-wrong"));
+          const ok = checked && Number(checked.value) === data.answer;
+          fb.className = "quiz-feedback show " + (ok ? "pass" : "warn");
+          fb.textContent = !checked ? "Select an option first." : ok
+            ? "Correct. Use Check Answer to save this choice and see the derivation."
+            : "Try again or choose Check Answer for the full explanation. Your score is unchanged.";
+        });
+      }
+      optsDiv.addEventListener("change", () => {
+        optsDiv.querySelectorAll("label").forEach(label => label.classList.remove("is-correct", "is-wrong"));
+        fb.className = "quiz-feedback";
+        fb.replaceChildren();
+      });
 
       submitBtn.addEventListener("click", () => {
         const checked = fs.querySelector(`input[name="${CSS.escape(qid)}"]:checked`);
@@ -1187,15 +1238,13 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
     });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      initQuizzes();
-      initRangeFallbacks();
-    });
-  } else {
+  function initialize() {
+    document.querySelectorAll(".interactive-lab-desc, .lab-controls label").forEach(renderMath);
     initQuizzes();
     initRangeFallbacks();
   }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initialize);
+  else initialize();
 })();
 </script>
 <script id="quarto-html-after-body" type="application/javascript">
@@ -1793,171 +1842,188 @@ Table&nbsp;1: Live verification table of locally fetched open PDFs, repositories
 <span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>Typical robotics tutorials start by asking you to copy <span class="in">`ros2 launch nav2_bringup`</span> or call <span class="in">`scipy.spatial.transform.Rotation`</span>. This curriculum takes the opposite route: **derive every equation from first principles -&gt; validate it in live Python/C++ simulations against real `.db3` bag telemetry -&gt; break intuition interactively inside browser HTML5 `&lt;canvas&gt;` sandboxes -&gt; pass 52 self-grading quiz questions and 4 automated homework suites (including strict `EIGEN_RUNTIME_NO_MALLOC` zero-heap-allocation C++17 checks).**</span>
 <span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>:::</span>
 <span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="fu">## Learning Sequence: Strictly `P1 -&gt; P2 -&gt; P3 -&gt; P4`</span></span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a><span class="in">```mermaid</span></span>
-<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>flowchart TD</span>
-<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>  subgraph Bg[<span class="ot">"</span><span class="st">Your Existing Technical Leverage</span><span class="ot">"</span>]</span>
-<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>    A1[<span class="ot">"</span><span class="st">ApexPINN (JAX / Diffrax)&lt;br/&gt;Identifiability · Adjoints · Calibration · Vectorized Rollout</span><span class="ot">"</span>]</span>
-<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>    A2[<span class="ot">"</span><span class="st">RustForge-RL (Rust / PyO3)&lt;br/&gt;Ownership · Memory Layout · End-to-End Throughput Benchmarks</span><span class="ot">"</span>]</span>
-<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>  end</span>
-<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>  subgraph P1[<span class="ot">"</span><span class="st">P1 · Rigid-Body Geometry, Lie Groups &amp; Multibody Dynamics (Ch 1–2)</span><span class="ot">"</span>]</span>
-<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>    P1a[<span class="ot">"</span><span class="st">Ch1: SO(2)/SE(2)/SO(3)/SE(3) Lie Groups &amp; Tangent Derivatives</span><span class="ot">"</span>]</span>
-<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>    P1b[<span class="ot">"</span><span class="st">Ch2: PoE Kinematics · Singularities · Euler-Lagrange &amp; Pacejka Tires</span><span class="ot">"</span>]</span>
-<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>::: {.bridge-note}</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>**Interactive worked examples**</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>Choose a question, predict what will change, then move the slider. Each example links back to its source section and the original lab. The small numerical examples illustrate the equations. The chapter experiments identify the measured data they use.</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">01 · Why does forward motion produce sideways displacement in a turn?</span><span class="co">](01_p1_rigid_body_lie_groups.qmd#study-arc)</span></span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">02 · Why is it hard to retract a straight arm?</span><span class="co">](02_p1_kinematics_and_dynamics.qmd#study-arm)</span></span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">03 · How much phase margin does 0.1 s of delay cost?</span><span class="co">](03_p2_integrators_feedback_lqr.qmd#study-delay)</span></span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">04 · How does temperature change the winning trajectory’s weight?</span><span class="co">](04_p2_trajopt_mpc_contact.qmd#study-mppi)</span></span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">05 · Which way does the estimate move as sensor noise increases?</span><span class="co">](05_p3_bayesian_filters_ekf_pf.qmd#study-kf)</span></span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">06 · Does a tenfold increase in error give an outlier ten times the influence?</span><span class="co">](06_p3_lidar_icp_factor_graphs.qmd#study-huber)</span></span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">07 · How far apart are x and y in memory?</span><span class="co">](07_p4_modern_cpp_eigen.qmd#study-layout)</span></span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">08 · Why do equally distant LiDAR returns produce different braking decisions?</span><span class="co">](08_p4_ros2_realtime_f1tenth.qmd#study-ttc)</span></span>
 <span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>  subgraph P2[<span class="ot">"</span><span class="st">P2 · Feedback Control, Trajectory Optimization &amp; Contact (Ch 3–4)</span><span class="ot">"</span>]</span>
-<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>    P2a[<span class="ot">"</span><span class="st">Ch3: Symplectic Integrators · TurtleBot4 SysID · Phase Margin · LQR</span><span class="ot">"</span>]</span>
-<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a>    P2b[<span class="ot">"</span><span class="st">Ch4: Direct Collocation · iLQR · Delayed MPC · MPPI · Contact LCP</span><span class="ot">"</span>]</span>
-<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>For a local build, check the resource audit below. Optional readings that are absent appear as *missing*.</span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a><span class="fu">## Learning Sequence: Strictly `P1 -&gt; P2 -&gt; P3 -&gt; P4`</span></span>
 <span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a>  subgraph P3[<span class="ot">"</span><span class="st">P3 · Probabilistic State Estimation &amp; Factor-Graph SLAM (Ch 5–6)</span><span class="ot">"</span>]</span>
-<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>    P3a[<span class="ot">"</span><span class="st">Ch5: Error-State EKF · NEES/NIS · Real-Bag ESDF Particle Filter</span><span class="ot">"</span>]</span>
-<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>    P3b[<span class="ot">"</span><span class="st">Ch6: Log-Odds Mapping · SVD/Huber ICP · Sparse Factor Graphs</span><span class="ot">"</span>]</span>
-<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a>  end</span>
-<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-36"><a href="#cb4-36" aria-hidden="true" tabindex="-1"></a>  subgraph P4[<span class="ot">"</span><span class="st">P4 · Modern C++17 / Eigen3 &amp; Real-Time ROS 2 Racing (Ch 7–8)</span><span class="ot">"</span>]</span>
-<span id="cb4-37"><a href="#cb4-37" aria-hidden="true" tabindex="-1"></a>    P4a[<span class="ot">"</span><span class="st">Ch7: Rust-&gt;C++17 · Eigen3 Pitfalls · Live Zero-Malloc Benchmark</span><span class="ot">"</span>]</span>
-<span id="cb4-38"><a href="#cb4-38" aria-hidden="true" tabindex="-1"></a>    P4b[<span class="ot">"</span><span class="st">Ch8: DDS QoS · tf2 Trees · Spielberg TTC &amp; Closed-Loop Racing</span><span class="ot">"</span>]</span>
-<span id="cb4-39"><a href="#cb4-39" aria-hidden="true" tabindex="-1"></a>  end</span>
-<span id="cb4-40"><a href="#cb4-40" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-41"><a href="#cb4-41" aria-hidden="true" tabindex="-1"></a>  Gate[<span class="ot">"</span><span class="st">Ch9: HW1–HW4 Automated Tests + 12-Question Capstone Exam</span><span class="ot">"</span>]</span>
-<span id="cb4-42"><a href="#cb4-42" aria-hidden="true" tabindex="-1"></a>  Vault[<span class="ot">"</span><span class="st">Ch10: Deferred Vault (MIT 6.832 / GP-SLAM / MJX / Full Nav2)</span><span class="ot">"</span>]</span>
-<span id="cb4-43"><a href="#cb4-43" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-44"><a href="#cb4-44" aria-hidden="true" tabindex="-1"></a>  A1 --&gt; P1a</span>
-<span id="cb4-45"><a href="#cb4-45" aria-hidden="true" tabindex="-1"></a>  A1 --&gt; P2b</span>
-<span id="cb4-46"><a href="#cb4-46" aria-hidden="true" tabindex="-1"></a>  A1 --&gt; P3a</span>
-<span id="cb4-47"><a href="#cb4-47" aria-hidden="true" tabindex="-1"></a>  A2 --&gt; P4a</span>
-<span id="cb4-48"><a href="#cb4-48" aria-hidden="true" tabindex="-1"></a>  P1a --&gt; P1b --&gt; P2a --&gt; P2b --&gt; P3a --&gt; P3b --&gt; P4a --&gt; P4b --&gt; Gate --&gt; Vault</span>
-<span id="cb4-49"><a href="#cb4-49" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb4-50"><a href="#cb4-50" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-51"><a href="#cb4-51" aria-hidden="true" tabindex="-1"></a><span class="fu">### Conceptual Bridge: From `ApexPINN` &amp; `RustForge-RL` to Robotics</span></span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a><span class="in">```mermaid</span></span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>flowchart TD</span>
+<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>  subgraph Bg[<span class="ot">"</span><span class="st">Your Existing Technical Leverage</span><span class="ot">"</span>]</span>
+<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a>    A1[<span class="ot">"</span><span class="st">ApexPINN (JAX / Diffrax)&lt;br/&gt;Identifiability · Adjoints · Calibration · Vectorized Rollout</span><span class="ot">"</span>]</span>
+<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a>    A2[<span class="ot">"</span><span class="st">RustForge-RL (Rust / PyO3)&lt;br/&gt;Ownership · Memory Layout · End-to-End Throughput Benchmarks</span><span class="ot">"</span>]</span>
+<span id="cb4-36"><a href="#cb4-36" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-37"><a href="#cb4-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-38"><a href="#cb4-38" aria-hidden="true" tabindex="-1"></a>  subgraph P1[<span class="ot">"</span><span class="st">P1 · Rigid-Body Geometry, Lie Groups &amp; Multibody Dynamics (Ch 1–2)</span><span class="ot">"</span>]</span>
+<span id="cb4-39"><a href="#cb4-39" aria-hidden="true" tabindex="-1"></a>    P1a[<span class="ot">"</span><span class="st">Ch1: SO(2)/SE(2)/SO(3)/SE(3) Lie Groups &amp; Tangent Derivatives</span><span class="ot">"</span>]</span>
+<span id="cb4-40"><a href="#cb4-40" aria-hidden="true" tabindex="-1"></a>    P1b[<span class="ot">"</span><span class="st">Ch2: PoE Kinematics · Singularities · Euler-Lagrange &amp; Pacejka Tires</span><span class="ot">"</span>]</span>
+<span id="cb4-41"><a href="#cb4-41" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-42"><a href="#cb4-42" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-43"><a href="#cb4-43" aria-hidden="true" tabindex="-1"></a>  subgraph P2[<span class="ot">"</span><span class="st">P2 · Feedback Control, Trajectory Optimization &amp; Contact (Ch 3–4)</span><span class="ot">"</span>]</span>
+<span id="cb4-44"><a href="#cb4-44" aria-hidden="true" tabindex="-1"></a>    P2a[<span class="ot">"</span><span class="st">Ch3: Symplectic Integrators · TurtleBot4 SysID · Phase Margin · LQR</span><span class="ot">"</span>]</span>
+<span id="cb4-45"><a href="#cb4-45" aria-hidden="true" tabindex="-1"></a>    P2b[<span class="ot">"</span><span class="st">Ch4: Direct Collocation · iLQR · Delayed MPC · MPPI · Contact LCP</span><span class="ot">"</span>]</span>
+<span id="cb4-46"><a href="#cb4-46" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-47"><a href="#cb4-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-48"><a href="#cb4-48" aria-hidden="true" tabindex="-1"></a>  subgraph P3[<span class="ot">"</span><span class="st">P3 · Probabilistic State Estimation &amp; Factor-Graph SLAM (Ch 5–6)</span><span class="ot">"</span>]</span>
+<span id="cb4-49"><a href="#cb4-49" aria-hidden="true" tabindex="-1"></a>    P3a[<span class="ot">"</span><span class="st">Ch5: Error-State EKF · NEES/NIS · Real-Bag ESDF Particle Filter</span><span class="ot">"</span>]</span>
+<span id="cb4-50"><a href="#cb4-50" aria-hidden="true" tabindex="-1"></a>    P3b[<span class="ot">"</span><span class="st">Ch6: Log-Odds Mapping · SVD/Huber ICP · Sparse Factor Graphs</span><span class="ot">"</span>]</span>
+<span id="cb4-51"><a href="#cb4-51" aria-hidden="true" tabindex="-1"></a>  end</span>
 <span id="cb4-52"><a href="#cb4-52" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-53"><a href="#cb4-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Experience You Already Own <span class="pp">|</span> Equivalent Core Robotics Concept <span class="pp">|</span> Chapter <span class="pp">|</span></span>
-<span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a><span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">|</span></span>
-<span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Euclidean latent state $(h, w) \in \mathbb{R}^2$ with standard addition <span class="pp">|</span> Curved Lie-group manifolds $SO(3)/SE(3)$ with $\oplus / \ominus$ perturbations and left/right Jacobians <span class="pp">|</span> Ch 1 <span class="pp">|</span></span>
-<span id="cb4-56"><a href="#cb4-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ApexPINN`</span> <span class="in">`Tsit5`</span> + <span class="in">`jump_ts`</span> piecewise-smooth knots <span class="pp">|</span> Symplectic/RK4 energy conservation and non-smooth contact complementarity (LCP) <span class="pp">|</span> Ch 3–4 <span class="pp">|</span></span>
-<span id="cb4-57"><a href="#cb4-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`S1`</span> synthetic identifiability &amp; Gauss-Newton eigenvalues <span class="pp">|</span> System ID, TurtleBot4 dead-time fitting, and sparse Pose-Graph information matrix $\mathbf{H}$ <span class="pp">|</span> Ch 3, 6 <span class="pp">|</span></span>
-<span id="cb4-58"><a href="#cb4-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 5-lap stint residual anchoring vs. full-race open-loop drift <span class="pp">|</span> Smooth local <span class="in">`/odom`</span> increments vs. global accumulated drift &amp; loop-closure correction <span class="pp">|</span> Ch 5–6 <span class="pp">|</span></span>
-<span id="cb4-59"><a href="#cb4-59" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> CRPS &amp; 90% prediction-interval coverage calibration <span class="pp">|</span> Kalman filter consistency checks (**NEES / NIS** $\chi^2$ bounds) <span class="pp">|</span> Ch 5 <span class="pp">|</span></span>
-<span id="cb4-60"><a href="#cb4-60" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`simulator.py`</span> vectorized <span class="in">`jax.vmap + lax.scan`</span> Monte Carlo rollouts <span class="pp">|</span> **50 Hz closed-loop MPPI** sampling optimal control &amp; F1TENTH racing <span class="pp">|</span> Ch 4, 8 <span class="pp">|</span></span>
-<span id="cb4-61"><a href="#cb4-61" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`RustForge-RL`</span> ownership, zero FFI crossings &amp; native latency benchmarks <span class="pp">|</span> Modern C++17 RAII / <span class="in">`Eigen3`</span> / <span class="in">`EIGEN_RUNTIME_NO_MALLOC`</span> microsecond kernels <span class="pp">|</span> Ch 7–8 <span class="pp">|</span></span>
-<span id="cb4-62"><a href="#cb4-62" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-63"><a href="#cb4-63" aria-hidden="true" tabindex="-1"></a><span class="fu">## Live Audit of Local Open Resources</span></span>
-<span id="cb4-64"><a href="#cb4-64" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-65"><a href="#cb4-65" aria-hidden="true" tabindex="-1"></a>The table below is generated dynamically by Python on every <span class="in">`quarto render`</span>, verifying local PDF digests, repository commits, and real TurtleBot4 <span class="in">`.db3`</span> bag message counts:</span>
-<span id="cb4-66"><a href="#cb4-66" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-69"><a href="#cb4-69" aria-hidden="true" tabindex="-1"></a><span class="in">```{python}</span></span>
-<span id="cb4-70"><a href="#cb4-70" aria-hidden="true" tabindex="-1"></a><span class="co">#| label: tbl-resource-audit</span></span>
-<span id="cb4-71"><a href="#cb4-71" aria-hidden="true" tabindex="-1"></a><span class="co">#| tbl-cap: "Live verification table of locally fetched open PDFs, repositories, and real ROS 2 bags"</span></span>
-<span id="cb4-72"><a href="#cb4-72" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> hashlib</span>
-<span id="cb4-73"><a href="#cb4-73" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> subprocess</span>
-<span id="cb4-74"><a href="#cb4-74" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
-<span id="cb4-75"><a href="#cb4-75" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> IPython.display <span class="im">import</span> Markdown, display</span>
-<span id="cb4-76"><a href="#cb4-76" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-77"><a href="#cb4-77" aria-hidden="true" tabindex="-1"></a>root <span class="op">=</span> Path(<span class="st">"resources"</span>)</span>
-<span id="cb4-78"><a href="#cb4-78" aria-hidden="true" tabindex="-1"></a>books_dir <span class="op">=</span> root <span class="op">/</span> <span class="st">"books"</span></span>
-<span id="cb4-79"><a href="#cb4-79" aria-hidden="true" tabindex="-1"></a>repos_dir <span class="op">=</span> root <span class="op">/</span> <span class="st">"repos"</span></span>
-<span id="cb4-80"><a href="#cb4-80" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-81"><a href="#cb4-81" aria-hidden="true" tabindex="-1"></a>book_specs <span class="op">=</span> [</span>
-<span id="cb4-82"><a href="#cb4-82" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"MR.pdf"</span>, <span class="st">"P1"</span>, <span class="st">"Lynch &amp; Park, *Modern Robotics* Preprint"</span>),</span>
-<span id="cb4-83"><a href="#cb4-83" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"sola_micro_lie_theory.pdf"</span>, <span class="st">"P1"</span>, <span class="st">"Joan Sola et al., *A micro Lie theory for state estimation in robotics*"</span>),</span>
-<span id="cb4-84"><a href="#cb4-84" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"barfoot_ser24.pdf"</span>, <span class="st">"P3"</span>, <span class="st">"Tim Barfoot, *State Estimation for Robotics* (2nd Ed., 2024)"</span>),</span>
-<span id="cb4-85"><a href="#cb4-85" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb4-86"><a href="#cb4-86" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-87"><a href="#cb4-87" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">=</span> [</span>
-<span id="cb4-88"><a href="#cb4-88" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 1. Open Textbooks &amp; Tutorial PDFs (`resources/books/`)"</span>,</span>
-<span id="cb4-89"><a href="#cb4-89" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
-<span id="cb4-90"><a href="#cb4-90" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Stage | File | Description | Size | SHA-256 (12 hex) |"</span>,</span>
-<span id="cb4-91"><a href="#cb4-91" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | :--- | :--- | ---: | :--- |"</span>,</span>
-<span id="cb4-92"><a href="#cb4-92" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-53"><a href="#cb4-53" aria-hidden="true" tabindex="-1"></a>  subgraph P4[<span class="ot">"</span><span class="st">P4 · Modern C++17 / Eigen3 &amp; Real-Time ROS 2 Racing (Ch 7–8)</span><span class="ot">"</span>]</span>
+<span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a>    P4a[<span class="ot">"</span><span class="st">Ch7: Rust-&gt;C++17 · Eigen3 Pitfalls · Live Zero-Malloc Benchmark</span><span class="ot">"</span>]</span>
+<span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a>    P4b[<span class="ot">"</span><span class="st">Ch8: DDS QoS · tf2 Trees · Spielberg TTC &amp; Closed-Loop Racing</span><span class="ot">"</span>]</span>
+<span id="cb4-56"><a href="#cb4-56" aria-hidden="true" tabindex="-1"></a>  end</span>
+<span id="cb4-57"><a href="#cb4-57" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-58"><a href="#cb4-58" aria-hidden="true" tabindex="-1"></a>  Gate[<span class="ot">"</span><span class="st">Ch9: HW1–HW4 Automated Tests + 12-Question Capstone Exam</span><span class="ot">"</span>]</span>
+<span id="cb4-59"><a href="#cb4-59" aria-hidden="true" tabindex="-1"></a>  Vault[<span class="ot">"</span><span class="st">Ch10: Deferred Vault (MIT 6.832 / GP-SLAM / MJX / Full Nav2)</span><span class="ot">"</span>]</span>
+<span id="cb4-60"><a href="#cb4-60" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-61"><a href="#cb4-61" aria-hidden="true" tabindex="-1"></a>  A1 --&gt; P1a</span>
+<span id="cb4-62"><a href="#cb4-62" aria-hidden="true" tabindex="-1"></a>  A1 --&gt; P2b</span>
+<span id="cb4-63"><a href="#cb4-63" aria-hidden="true" tabindex="-1"></a>  A1 --&gt; P3a</span>
+<span id="cb4-64"><a href="#cb4-64" aria-hidden="true" tabindex="-1"></a>  A2 --&gt; P4a</span>
+<span id="cb4-65"><a href="#cb4-65" aria-hidden="true" tabindex="-1"></a>  P1a --&gt; P1b --&gt; P2a --&gt; P2b --&gt; P3a --&gt; P3b --&gt; P4a --&gt; P4b --&gt; Gate --&gt; Vault</span>
+<span id="cb4-66"><a href="#cb4-66" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-67"><a href="#cb4-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-68"><a href="#cb4-68" aria-hidden="true" tabindex="-1"></a><span class="fu">### Conceptual Bridge: From `ApexPINN` &amp; `RustForge-RL` to Robotics</span></span>
+<span id="cb4-69"><a href="#cb4-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-70"><a href="#cb4-70" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Experience You Already Own <span class="pp">|</span> Equivalent Core Robotics Concept <span class="pp">|</span> Chapter <span class="pp">|</span></span>
+<span id="cb4-71"><a href="#cb4-71" aria-hidden="true" tabindex="-1"></a><span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">|</span></span>
+<span id="cb4-72"><a href="#cb4-72" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Euclidean latent state $(h, w) \in \mathbb{R}^2$ with standard addition <span class="pp">|</span> Curved Lie-group manifolds $SO(3)/SE(3)$ with $\oplus / \ominus$ perturbations and left/right Jacobians <span class="pp">|</span> Ch 1 <span class="pp">|</span></span>
+<span id="cb4-73"><a href="#cb4-73" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ApexPINN`</span> <span class="in">`Tsit5`</span> + <span class="in">`jump_ts`</span> piecewise-smooth knots <span class="pp">|</span> Symplectic/RK4 energy conservation and non-smooth contact complementarity (LCP) <span class="pp">|</span> Ch 3–4 <span class="pp">|</span></span>
+<span id="cb4-74"><a href="#cb4-74" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`S1`</span> synthetic identifiability &amp; Gauss-Newton eigenvalues <span class="pp">|</span> System ID, TurtleBot4 dead-time fitting, and sparse Pose-Graph information matrix $\mathbf{H}$ <span class="pp">|</span> Ch 3, 6 <span class="pp">|</span></span>
+<span id="cb4-75"><a href="#cb4-75" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 5-lap stint residual anchoring vs. full-race open-loop drift <span class="pp">|</span> Smooth local <span class="in">`/odom`</span> increments vs. global accumulated drift &amp; loop-closure correction <span class="pp">|</span> Ch 5–6 <span class="pp">|</span></span>
+<span id="cb4-76"><a href="#cb4-76" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> CRPS &amp; 90% prediction-interval coverage calibration <span class="pp">|</span> Kalman filter consistency checks (**NEES / NIS** $\chi^2$ bounds) <span class="pp">|</span> Ch 5 <span class="pp">|</span></span>
+<span id="cb4-77"><a href="#cb4-77" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`simulator.py`</span> vectorized <span class="in">`jax.vmap + lax.scan`</span> Monte Carlo rollouts <span class="pp">|</span> **50 Hz closed-loop MPPI** sampling optimal control &amp; F1TENTH racing <span class="pp">|</span> Ch 4, 8 <span class="pp">|</span></span>
+<span id="cb4-78"><a href="#cb4-78" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`RustForge-RL`</span> ownership, zero FFI crossings &amp; native latency benchmarks <span class="pp">|</span> Modern C++17 RAII / <span class="in">`Eigen3`</span> / <span class="in">`EIGEN_RUNTIME_NO_MALLOC`</span> microsecond kernels <span class="pp">|</span> Ch 7–8 <span class="pp">|</span></span>
+<span id="cb4-79"><a href="#cb4-79" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-80"><a href="#cb4-80" aria-hidden="true" tabindex="-1"></a><span class="fu">## Live Audit of Local Open Resources</span></span>
+<span id="cb4-81"><a href="#cb4-81" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-82"><a href="#cb4-82" aria-hidden="true" tabindex="-1"></a>The table below is generated dynamically by Python on every <span class="in">`quarto render`</span>, verifying local PDF digests, repository commits, and real TurtleBot4 <span class="in">`.db3`</span> bag message counts:</span>
+<span id="cb4-83"><a href="#cb4-83" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-86"><a href="#cb4-86" aria-hidden="true" tabindex="-1"></a><span class="in">```{python}</span></span>
+<span id="cb4-87"><a href="#cb4-87" aria-hidden="true" tabindex="-1"></a><span class="co">#| label: tbl-resource-audit</span></span>
+<span id="cb4-88"><a href="#cb4-88" aria-hidden="true" tabindex="-1"></a><span class="co">#| tbl-cap: "Live verification table of locally fetched open PDFs, repositories, and real ROS 2 bags"</span></span>
+<span id="cb4-89"><a href="#cb4-89" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> hashlib</span>
+<span id="cb4-90"><a href="#cb4-90" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> subprocess</span>
+<span id="cb4-91"><a href="#cb4-91" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb4-92"><a href="#cb4-92" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> IPython.display <span class="im">import</span> Markdown, display</span>
 <span id="cb4-93"><a href="#cb4-93" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-94"><a href="#cb4-94" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> fname, stage, desc <span class="kw">in</span> book_specs:</span>
-<span id="cb4-95"><a href="#cb4-95" aria-hidden="true" tabindex="-1"></a>    p <span class="op">=</span> books_dir <span class="op">/</span> fname</span>
-<span id="cb4-96"><a href="#cb4-96" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> p.exists():</span>
-<span id="cb4-97"><a href="#cb4-97" aria-hidden="true" tabindex="-1"></a>        mb <span class="op">=</span> p.stat().st_size <span class="op">/</span> (<span class="dv">1024</span> <span class="op">*</span> <span class="dv">1024</span>)</span>
-<span id="cb4-98"><a href="#cb4-98" aria-hidden="true" tabindex="-1"></a>        h <span class="op">=</span> hashlib.sha256(p.read_bytes()).hexdigest()[:<span class="dv">12</span>]</span>
-<span id="cb4-99"><a href="#cb4-99" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `</span><span class="sc">{</span>fname<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>mb<span class="sc">:.2f}</span><span class="ss"> MB | `</span><span class="sc">{</span>h<span class="sc">}</span><span class="ss">` |"</span>)</span>
-<span id="cb4-100"><a href="#cb4-100" aria-hidden="true" tabindex="-1"></a>    <span class="cf">else</span>:</span>
-<span id="cb4-101"><a href="#cb4-101" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `</span><span class="sc">{</span>fname<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | *missing* | `-` |"</span>)</span>
-<span id="cb4-102"><a href="#cb4-102" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-103"><a href="#cb4-103" aria-hidden="true" tabindex="-1"></a>repo_specs <span class="op">=</span> [</span>
-<span id="cb4-104"><a href="#cb4-104" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"ModernRobotics"</span>, <span class="st">"P1"</span>, <span class="st">"Lynch &amp; Park official Python/MATLAB kinematics &amp; dynamics library"</span>),</span>
-<span id="cb4-105"><a href="#cb4-105" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_notebooks"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Optimal Control &amp; RL official lecture notebooks"</span>),</span>
-<span id="cb4-106"><a href="#cb4-106" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW1_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 1"</span>),</span>
-<span id="cb4-107"><a href="#cb4-107" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW2_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 2"</span>),</span>
-<span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW3_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 3"</span>),</span>
-<span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW4_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 4"</span>),</span>
-<span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"robot_localization"</span>, <span class="st">"P2/P3"</span>, <span class="st">"Olin real TurtleBot4 `.db3` bags + `mac_1st_floor_final` occupancy map"</span>),</span>
-<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"kinematic-icp"</span>, <span class="st">"P4"</span>, <span class="st">"PRBonn (Stachniss/Vizzo) Modern C++17 + Eigen3 LiDAR odometry"</span>),</span>
-<span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_gym"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH 1:10 autonomous racing simulation environment"</span>),</span>
-<span id="cb4-113"><a href="#cb4-113" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_racetracks"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH 20+ downscaled real F1/DTM circuits (including Spielberg)"</span>),</span>
-<span id="cb4-114"><a href="#cb4-114" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_labs"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH ROS course lab skeletons &amp; LaTeX handouts"</span>),</span>
-<span id="cb4-115"><a href="#cb4-115" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb4-116"><a href="#cb4-116" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-117"><a href="#cb4-117" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">+=</span> [</span>
-<span id="cb4-118"><a href="#cb4-118" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
-<span id="cb4-119"><a href="#cb4-119" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 2. Official Course Repositories &amp; Real-Robot Datasets (`resources/repos/`)"</span>,</span>
-<span id="cb4-120"><a href="#cb4-120" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
-<span id="cb4-121"><a href="#cb4-121" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Stage | Local Path | Description | Commit |"</span>,</span>
-<span id="cb4-122"><a href="#cb4-122" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | :--- | :--- | :--- |"</span>,</span>
-<span id="cb4-123"><a href="#cb4-123" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb4-124"><a href="#cb4-124" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> rel, stage, desc <span class="kw">in</span> repo_specs:</span>
-<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a>    rp <span class="op">=</span> repos_dir <span class="op">/</span> rel</span>
-<span id="cb4-127"><a href="#cb4-127" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (rp <span class="op">/</span> <span class="st">".git"</span>).exists():</span>
-<span id="cb4-128"><a href="#cb4-128" aria-hidden="true" tabindex="-1"></a>        sha <span class="op">=</span> subprocess.check_output(</span>
-<span id="cb4-129"><a href="#cb4-129" aria-hidden="true" tabindex="-1"></a>            [<span class="st">"git"</span>, <span class="st">"-C"</span>, <span class="bu">str</span>(rp), <span class="st">"rev-parse"</span>, <span class="st">"--short"</span>, <span class="st">"HEAD"</span>], text<span class="op">=</span><span class="va">True</span></span>
-<span id="cb4-130"><a href="#cb4-130" aria-hidden="true" tabindex="-1"></a>        ).strip()</span>
-<span id="cb4-131"><a href="#cb4-131" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `resources/repos/</span><span class="sc">{</span>rel<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | `</span><span class="sc">{</span>sha<span class="sc">}</span><span class="ss">` |"</span>)</span>
-<span id="cb4-132"><a href="#cb4-132" aria-hidden="true" tabindex="-1"></a>    <span class="cf">else</span>:</span>
-<span id="cb4-133"><a href="#cb4-133" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `resources/repos/</span><span class="sc">{</span>rel<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | *missing* |"</span>)</span>
-<span id="cb4-134"><a href="#cb4-134" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-135"><a href="#cb4-135" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> robotics_lab.bag_loader <span class="im">import</span> DEFAULT_BAG_TAKE1, DEFAULT_BAG_TAKE2, summarize_bag</span>
-<span id="cb4-136"><a href="#cb4-136" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-137"><a href="#cb4-137" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">+=</span> [</span>
-<span id="cb4-138"><a href="#cb4-138" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
-<span id="cb4-139"><a href="#cb4-139" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 3. Real TurtleBot4 ROS 2 Bags Used in Chapters 3, 5, 6 &amp; HW3"</span>,</span>
-<span id="cb4-140"><a href="#cb4-140" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
-<span id="cb4-141"><a href="#cb4-141" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Bag Directory | Duration (s) | Total Messages | Key Topic Counts |"</span>,</span>
-<span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | ---: | ---: | :--- |"</span>,</span>
-<span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> label, bp <span class="kw">in</span> [(<span class="st">"`macfirst_floor_take_1`"</span>, DEFAULT_BAG_TAKE1), (<span class="st">"`macfirst_floor_take_2`"</span>, DEFAULT_BAG_TAKE2)]:</span>
-<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> bp.exists():</span>
-<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a>        info <span class="op">=</span> summarize_bag(bp)</span>
-<span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a>        top_str <span class="op">=</span> <span class="st">", "</span>.join(</span>
-<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a>            <span class="ss">f"`</span><span class="sc">{</span>k<span class="sc">}</span><span class="ss">`: </span><span class="sc">{</span>v[<span class="dv">1</span>]<span class="sc">}</span><span class="ss">"</span></span>
-<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a>            <span class="cf">for</span> k, v <span class="kw">in</span> <span class="bu">sorted</span>(info[<span class="st">"topics"</span>].items())</span>
-<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> k <span class="kw">in</span> (<span class="st">"/cmd_vel"</span>, <span class="st">"/odom"</span>, <span class="st">"/scan"</span>)</span>
-<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a>        )</span>
-<span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| </span><span class="sc">{</span>label<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>info[<span class="st">'duration_s'</span>]<span class="sc">:.1f}</span><span class="ss"> | </span><span class="sc">{</span>info[<span class="st">'message_count'</span>]<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>top_str<span class="sc">}</span><span class="ss"> |"</span>)</span>
+<span id="cb4-94"><a href="#cb4-94" aria-hidden="true" tabindex="-1"></a>root <span class="op">=</span> Path(<span class="st">"resources"</span>)</span>
+<span id="cb4-95"><a href="#cb4-95" aria-hidden="true" tabindex="-1"></a>books_dir <span class="op">=</span> root <span class="op">/</span> <span class="st">"books"</span></span>
+<span id="cb4-96"><a href="#cb4-96" aria-hidden="true" tabindex="-1"></a>repos_dir <span class="op">=</span> root <span class="op">/</span> <span class="st">"repos"</span></span>
+<span id="cb4-97"><a href="#cb4-97" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-98"><a href="#cb4-98" aria-hidden="true" tabindex="-1"></a>book_specs <span class="op">=</span> [</span>
+<span id="cb4-99"><a href="#cb4-99" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"MR.pdf"</span>, <span class="st">"P1"</span>, <span class="st">"Lynch &amp; Park, *Modern Robotics* Preprint"</span>),</span>
+<span id="cb4-100"><a href="#cb4-100" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"sola_micro_lie_theory.pdf"</span>, <span class="st">"P1"</span>, <span class="st">"Joan Sola et al., *A micro Lie theory for state estimation in robotics*"</span>),</span>
+<span id="cb4-101"><a href="#cb4-101" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"barfoot_ser24.pdf"</span>, <span class="st">"P3"</span>, <span class="st">"Tim Barfoot, *State Estimation for Robotics* (2nd Ed., 2024)"</span>),</span>
+<span id="cb4-102"><a href="#cb4-102" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-103"><a href="#cb4-103" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-104"><a href="#cb4-104" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">=</span> [</span>
+<span id="cb4-105"><a href="#cb4-105" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 1. Open Textbooks &amp; Tutorial PDFs (`resources/books/`)"</span>,</span>
+<span id="cb4-106"><a href="#cb4-106" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-107"><a href="#cb4-107" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Stage | File | Description | Size | SHA-256 (12 hex) |"</span>,</span>
+<span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | :--- | :--- | ---: | :--- |"</span>,</span>
+<span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> fname, stage, desc <span class="kw">in</span> book_specs:</span>
+<span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a>    p <span class="op">=</span> books_dir <span class="op">/</span> fname</span>
+<span id="cb4-113"><a href="#cb4-113" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> p.exists():</span>
+<span id="cb4-114"><a href="#cb4-114" aria-hidden="true" tabindex="-1"></a>        mb <span class="op">=</span> p.stat().st_size <span class="op">/</span> (<span class="dv">1024</span> <span class="op">*</span> <span class="dv">1024</span>)</span>
+<span id="cb4-115"><a href="#cb4-115" aria-hidden="true" tabindex="-1"></a>        h <span class="op">=</span> hashlib.sha256(p.read_bytes()).hexdigest()[:<span class="dv">12</span>]</span>
+<span id="cb4-116"><a href="#cb4-116" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `</span><span class="sc">{</span>fname<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>mb<span class="sc">:.2f}</span><span class="ss"> MB | `</span><span class="sc">{</span>h<span class="sc">}</span><span class="ss">` |"</span>)</span>
+<span id="cb4-117"><a href="#cb4-117" aria-hidden="true" tabindex="-1"></a>    <span class="cf">else</span>:</span>
+<span id="cb4-118"><a href="#cb4-118" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `</span><span class="sc">{</span>fname<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | *missing* | `-` |"</span>)</span>
+<span id="cb4-119"><a href="#cb4-119" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-120"><a href="#cb4-120" aria-hidden="true" tabindex="-1"></a>repo_specs <span class="op">=</span> [</span>
+<span id="cb4-121"><a href="#cb4-121" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"ModernRobotics"</span>, <span class="st">"P1"</span>, <span class="st">"Lynch &amp; Park official Python/MATLAB kinematics &amp; dynamics library"</span>),</span>
+<span id="cb4-122"><a href="#cb4-122" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_notebooks"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Optimal Control &amp; RL official lecture notebooks"</span>),</span>
+<span id="cb4-123"><a href="#cb4-123" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW1_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 1"</span>),</span>
+<span id="cb4-124"><a href="#cb4-124" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW2_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 2"</span>),</span>
+<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW3_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 3"</span>),</span>
+<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cmu_16_745_hw/HW4_S25"</span>, <span class="st">"P2"</span>, <span class="st">"CMU 16-745 Spring 2025 Homework 4"</span>),</span>
+<span id="cb4-127"><a href="#cb4-127" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"robot_localization"</span>, <span class="st">"P2/P3"</span>, <span class="st">"Olin real TurtleBot4 `.db3` bags + `mac_1st_floor_final` occupancy map"</span>),</span>
+<span id="cb4-128"><a href="#cb4-128" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"kinematic-icp"</span>, <span class="st">"P4"</span>, <span class="st">"PRBonn (Stachniss/Vizzo) Modern C++17 + Eigen3 LiDAR odometry"</span>),</span>
+<span id="cb4-129"><a href="#cb4-129" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_gym"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH 1:10 autonomous racing simulation environment"</span>),</span>
+<span id="cb4-130"><a href="#cb4-130" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_racetracks"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH 20+ downscaled real F1/DTM circuits (including Spielberg)"</span>),</span>
+<span id="cb4-131"><a href="#cb4-131" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"f1tenth_labs"</span>, <span class="st">"P4"</span>, <span class="st">"F1TENTH ROS course lab skeletons &amp; LaTeX handouts"</span>),</span>
+<span id="cb4-132"><a href="#cb4-132" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-133"><a href="#cb4-133" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-134"><a href="#cb4-134" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">+=</span> [</span>
+<span id="cb4-135"><a href="#cb4-135" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-136"><a href="#cb4-136" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 2. Official Course Repositories &amp; Real-Robot Datasets (`resources/repos/`)"</span>,</span>
+<span id="cb4-137"><a href="#cb4-137" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-138"><a href="#cb4-138" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Stage | Local Path | Description | Commit |"</span>,</span>
+<span id="cb4-139"><a href="#cb4-139" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | :--- | :--- | :--- |"</span>,</span>
+<span id="cb4-140"><a href="#cb4-140" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-141"><a href="#cb4-141" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> rel, stage, desc <span class="kw">in</span> repo_specs:</span>
+<span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a>    rp <span class="op">=</span> repos_dir <span class="op">/</span> rel</span>
+<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (rp <span class="op">/</span> <span class="st">".git"</span>).exists():</span>
+<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a>        sha <span class="op">=</span> subprocess.check_output(</span>
+<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a>            [<span class="st">"git"</span>, <span class="st">"-C"</span>, <span class="bu">str</span>(rp), <span class="st">"rev-parse"</span>, <span class="st">"--short"</span>, <span class="st">"HEAD"</span>], text<span class="op">=</span><span class="va">True</span></span>
+<span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a>        ).strip()</span>
+<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `resources/repos/</span><span class="sc">{</span>rel<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | `</span><span class="sc">{</span>sha<span class="sc">}</span><span class="ss">` |"</span>)</span>
+<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a>    <span class="cf">else</span>:</span>
+<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| **</span><span class="sc">{</span>stage<span class="sc">}</span><span class="ss">** | `resources/repos/</span><span class="sc">{</span>rel<span class="sc">}</span><span class="ss">` | </span><span class="sc">{</span>desc<span class="sc">}</span><span class="ss"> | *missing* |"</span>)</span>
+<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> robotics_lab.bag_loader <span class="im">import</span> DEFAULT_BAG_TAKE1, DEFAULT_BAG_TAKE2, summarize_bag</span>
 <span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a>display(Markdown(<span class="st">"</span><span class="ch">\n</span><span class="st">"</span>.join(md_lines)))</span>
-<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a><span class="fu">## Companion Lecture Videos (Recommended Along Each Stage)</span></span>
-<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Stage <span class="pp">|</span> Video Series <span class="pp">|</span> Official Entry <span class="pp">|</span></span>
-<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a><span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">|</span></span>
-<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P1** <span class="pp">|</span> Northwestern *Modern Robotics* video supplements <span class="pp">|</span> <span class="ot">&lt;https://modernrobotics.northwestern.edu/&gt;</span> <span class="pp">|</span></span>
-<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P2** <span class="pp">|</span> CMU 16-745 *Optimal Control &amp; RL* (Spring 2025) <span class="pp">|</span> <span class="ot">&lt;https://optimalcontrol.ri.cmu.edu/lectures/&gt;</span> <span class="pp">|</span></span>
-<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P3** <span class="pp">|</span> Cyrill Stachniss *SLAM Course* (Uni Bonn) <span class="pp">|</span> YouTube search <span class="in">`Cyrill Stachniss SLAM Course`</span> <span class="pp">|</span></span>
-<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P4** <span class="pp">|</span> Ignacio Vizzo &amp; Cyrill Stachniss *Modern C++* (Uni Bonn) <span class="pp">|</span> YouTube search <span class="in">`Modern C++ Ignacio Vizzo Cyrill Stachniss`</span> <span class="pp">|</span></span>
-<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P4** <span class="pp">|</span> RoboRacer / F1TENTH Autonomous Racing <span class="pp">|</span> <span class="ot">&lt;https://roboracer.ai/&gt;</span> <span class="pp">|</span></span>
-<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a><span class="fu">## Recommended Study Workflow</span></span>
-<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Work sequentially through Chapters 1–8**: Every core chapter ends with **5 self-grading interactive quiz questions** (score persisted in browser `localStorage`, full KaTeX derivations on reveal) and includes **1 live HTML5 `&lt;canvas&gt;` laboratory**—push the sliders until a controller oscillates or a filter diverges before reading the derivation.</span>
-<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Use derivation accordions honestly**: Long algebraic steps sit inside native <span class="in">`&lt;details&gt;`</span> accordions. Attempt three lines on paper before expanding.</span>
-<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Pass all four automated homework suites (`HW1–HW4`)**: All stubs in <span class="in">`homework/`</span> remain unspoiled <span class="in">`TODO`</span> skeletons. Full specifications and hints live in <span class="co">[</span><span class="ot">Chapter 9: Homework Specifications &amp; Capstone Exam</span><span class="co">](09_homework_and_quizzes.qmd)</span>. Run from the project root:</span>
-<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a>   <span class="in">```bash</span></span>
-<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw1_p1_lie_kinematics/test_hw1.py</span>
-<span id="cb4-174"><a href="#cb4-174" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw2_p2_optimal_control/test_hw2.py</span>
-<span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw3_p3_state_estimation_bag/test_hw3.py</span>
-<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py</span>
-<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a>   <span class="in">```</span></span>
-<span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>**Keep Chapter 10 frozen until gated criteria pass**: Only unlock [Chapter 10: Deferred Advanced Tracks](10_frozen_vault_roadmap.qmd) (MIT 6.832, Continuous-Time GP-SLAM, MuJoCo MJX, full Nav2/Gazebo) after passing `HW1–HW4` and scoring at least **10 / 12** on the Chapter 9 Capstone Exam.</span>
+<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a>md_lines <span class="op">+=</span> [</span>
+<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a>    <span class="st">"### 3. Real TurtleBot4 ROS 2 Bags Used in Chapters 3, 5, 6 &amp; HW3"</span>,</span>
+<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a>    <span class="st">""</span>,</span>
+<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| Bag Directory | Duration (s) | Total Messages | Key Topic Counts |"</span>,</span>
+<span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a>    <span class="st">"| :--- | ---: | ---: | :--- |"</span>,</span>
+<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> label, bp <span class="kw">in</span> [(<span class="st">"`macfirst_floor_take_1`"</span>, DEFAULT_BAG_TAKE1), (<span class="st">"`macfirst_floor_take_2`"</span>, DEFAULT_BAG_TAKE2)]:</span>
+<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> bp.exists():</span>
+<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a>        info <span class="op">=</span> summarize_bag(bp)</span>
+<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a>        top_str <span class="op">=</span> <span class="st">", "</span>.join(</span>
+<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a>            <span class="ss">f"`</span><span class="sc">{</span>k<span class="sc">}</span><span class="ss">`: </span><span class="sc">{</span>v[<span class="dv">1</span>]<span class="sc">}</span><span class="ss">"</span></span>
+<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a>            <span class="cf">for</span> k, v <span class="kw">in</span> <span class="bu">sorted</span>(info[<span class="st">"topics"</span>].items())</span>
+<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> k <span class="kw">in</span> (<span class="st">"/cmd_vel"</span>, <span class="st">"/odom"</span>, <span class="st">"/scan"</span>)</span>
+<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a>        md_lines.append(<span class="ss">f"| </span><span class="sc">{</span>label<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>info[<span class="st">'duration_s'</span>]<span class="sc">:.1f}</span><span class="ss"> | </span><span class="sc">{</span>info[<span class="st">'message_count'</span>]<span class="sc">}</span><span class="ss"> | </span><span class="sc">{</span>top_str<span class="sc">}</span><span class="ss"> |"</span>)</span>
+<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a>display(Markdown(<span class="st">"</span><span class="ch">\n</span><span class="st">"</span>.join(md_lines)))</span>
+<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-174"><a href="#cb4-174" aria-hidden="true" tabindex="-1"></a><span class="fu">## Companion Lecture Videos (Recommended Along Each Stage)</span></span>
+<span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Stage <span class="pp">|</span> Video Series <span class="pp">|</span> Official Entry <span class="pp">|</span></span>
+<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a><span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">| :---</span> <span class="pp">|</span></span>
+<span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P1** <span class="pp">|</span> Northwestern *Modern Robotics* video supplements <span class="pp">|</span> <span class="ot">&lt;https://modernrobotics.northwestern.edu/&gt;</span> <span class="pp">|</span></span>
+<span id="cb4-179"><a href="#cb4-179" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P2** <span class="pp">|</span> CMU 16-745 *Optimal Control &amp; RL* (Spring 2025) <span class="pp">|</span> <span class="ot">&lt;https://optimalcontrol.ri.cmu.edu/lectures/&gt;</span> <span class="pp">|</span></span>
+<span id="cb4-180"><a href="#cb4-180" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P3** <span class="pp">|</span> Cyrill Stachniss *SLAM Course* (Uni Bonn) <span class="pp">|</span> YouTube search <span class="in">`Cyrill Stachniss SLAM Course`</span> <span class="pp">|</span></span>
+<span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P4** <span class="pp">|</span> Ignacio Vizzo &amp; Cyrill Stachniss *Modern C++* (Uni Bonn) <span class="pp">|</span> YouTube search <span class="in">`Modern C++ Ignacio Vizzo Cyrill Stachniss`</span> <span class="pp">|</span></span>
+<span id="cb4-182"><a href="#cb4-182" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **P4** <span class="pp">|</span> RoboRacer / F1TENTH Autonomous Racing <span class="pp">|</span> <span class="ot">&lt;https://roboracer.ai/&gt;</span> <span class="pp">|</span></span>
+<span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a><span class="fu">## Recommended Study Workflow</span></span>
+<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-186"><a href="#cb4-186" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Work sequentially through Chapters 1–8**: Every core chapter ends with **5 self-grading interactive quiz questions** (score persisted in browser `localStorage`, full KaTeX derivations on reveal) and includes **1 live HTML5 `&lt;canvas&gt;` laboratory**—push the sliders until a controller oscillates or a filter diverges before reading the derivation.</span>
+<span id="cb4-187"><a href="#cb4-187" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Use derivation accordions honestly**: Long algebraic steps sit inside native <span class="in">`&lt;details&gt;`</span> accordions. Attempt three lines on paper before expanding.</span>
+<span id="cb4-188"><a href="#cb4-188" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Pass all four automated homework suites (`HW1–HW4`)**: All stubs in <span class="in">`homework/`</span> remain unspoiled <span class="in">`TODO`</span> skeletons. Full specifications and hints live in <span class="co">[</span><span class="ot">Chapter 9: Homework Specifications &amp; Capstone Exam</span><span class="co">](09_homework_and_quizzes.qmd)</span>. Run from the project root:</span>
+<span id="cb4-189"><a href="#cb4-189" aria-hidden="true" tabindex="-1"></a>   <span class="in">```bash</span></span>
+<span id="cb4-190"><a href="#cb4-190" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw1_p1_lie_kinematics/test_hw1.py</span>
+<span id="cb4-191"><a href="#cb4-191" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw2_p2_optimal_control/test_hw2.py</span>
+<span id="cb4-192"><a href="#cb4-192" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw3_p3_state_estimation_bag/test_hw3.py</span>
+<span id="cb4-193"><a href="#cb4-193" aria-hidden="true" tabindex="-1"></a>   <span class="ex">uv</span> run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py</span>
+<span id="cb4-194"><a href="#cb4-194" aria-hidden="true" tabindex="-1"></a>   <span class="in">```</span></span>
+<span id="cb4-195"><a href="#cb4-195" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>**Keep Chapter 10 frozen until gated criteria pass**: Only unlock [Chapter 10: Deferred Advanced Tracks](10_frozen_vault_roadmap.qmd) (MIT 6.832, Continuous-Time GP-SLAM, MuJoCo MJX, full Nav2/Gazebo) after passing `HW1–HW4` and scoring at least **10 / 12** on the Chapter 9 Capstone Exam.</span>
 </code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
