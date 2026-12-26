@@ -109,6 +109,7 @@ Let us integrate the nonlinear undamped pendulum $\ddot{\theta} = -(g/l)\sin\the
 ```{python}
 #| label: fig-integrators-stability
 #| fig-cap: "Comparison of four fixed-step integrators on an undamped nonlinear pendulum over 1000 steps (40 s, dt = 0.04 s): (a) phase-space trajectories versus the true constant-energy contour; (b) relative mechanical energy drift (symlog scale) exposing Explicit Euler blow-up, Backward Euler artificial damping, bounded Symplectic Euler oscillation, and near-exact RK4 conservation; (c) complex-plane absolute stability regions |R(λdt)| ≤ 1."
+#| fig-alt: "Pendulum phase curves, energy drift over 1,000 steps and stability regions for four integrators."
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -322,6 +323,7 @@ The clean numerical pattern is **outer profile search over $t_d$** (evaluating a
 ```{python}
 #| label: fig-turtlebot4-sysid-bode
 #| fig-cap: "Real Clearpath TurtleBot4 ROS 2 bag system identification and loop-shaping diagnostics: (a) take_1 step-response fit revealing pure dead-time and attenuated yaw-rate peak; (b) open-loop multi-step rollout on unseen take_2 uncovering an out-of-distribution (OOD) spin-in-place saturation regime; (c) profile RMSE curve across candidate dead-times t_d; (d) Bode phase plot using the actual fitted t_d, illustrating how raising K_p pushes crossover frequency ω_c until phase margin collapses to zero."
+#| fig-alt: "TurtleBot4 commands and measured responses on two runs, with delay fit and phase margin."
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import least_squares
@@ -534,6 +536,19 @@ Pure dead-time is far more treacherous than a first-order lag $\frac{1}{\tau s +
 For a heading proportional feedback loop $L(s) = K_p \cdot \frac{K}{s(\tau s + 1)} e^{-s t_d}$, let $\omega_c$ denote the gain crossover frequency where $|L(j\omega_c)| = 1$. The closed-loop **Phase Margin (PM)** is:
 
 $$\mathrm{PM} = 180^\circ + \angle L(j\omega_c) = 90^\circ - \arctan(\omega_c \tau) - \frac{180^\circ}{\pi}\,\omega_c t_d$$
+
+
+```{=html}
+<details class="study" lang="en" id="study-delay" data-lesson="delay">
+<summary><span>Worked example · 03</span> How much phase margin does 0.1 s of delay cost?</summary>
+<div class="study-body">
+<p class="study-source">From this chapter · Pure delay D(jω) and phase margin</p>
+<div class="study-work"></div>
+<p class="study-note">Here the crossover frequency stays fixed. The wall-following lab adds controller and vehicle dynamics. This phase change alone cannot predict the amplitude of oscillations.</p>
+<div class="study-links"><a href="#lab-delayed-wall">Try the chapter lab ↓</a></div>
+</div>
+</details>
+```
 
 Cranking up $K_p$ to make the robot snap into turns faster pushes $\omega_c$ upward, multiplying $-\omega_c t_d$ until $\mathrm{PM} \le 0^\circ$ — triggering negative damping and violent left-right "weaving" limit cycles. Plugging in the actual TurtleBot4 parameters ($t_d \approx 0.15\text{ s}$, $\tau \approx 0.05\text{ s}$), preserving a standard $45^\circ$ phase margin caps the achievable bandwidth at roughly:
 
@@ -860,6 +875,7 @@ We linearize a cart-pole around its unstable upright equilibrium ($\theta = 0$),
 ```{python}
 #| label: fig-discrete-lqr-pareto
 #| fig-cap: "Discrete-time LQR design and S^3 attitude feedback: (a) cart-pole stabilization from a 12.6° tilt across three Q/R weight ratios; (b) control force peaks exposing actuator saturation under aggressive weights; (c) closed-loop eigenvalues λ(A - BK) migrating inside the unit circle as R decreases; (d) quaternion double-cover unwinding bug (340° long-arc spin) versus sign(q_e,w) shortest-arc recovery."
+#| fig-alt: "Cart-pole response and pole locations for three LQR weights, plus quaternion unwinding."
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.linalg import solve_discrete_are, expm

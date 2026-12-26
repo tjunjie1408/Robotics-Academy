@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why can a straight arm get stuck? · Robotics Academy</title>
+<style>
+/* Companion to Ch 02. Reuse the book's palette, controls and light/dark lab surfaces. */
+:root {color-scheme:light dark;--brand-color:#2563eb;--brand-soft:#eaf1ff;--surface-card:#f8fafc;--surface-card-border:#cbd5e1;--surface-canvas:#fff;--text-main:#0f172a;--text-muted:#475569;--teal:#087c76;--red:#bf3f23;--grid:#e6edf6;--ghost:#8598b2;accent-color:var(--brand-color)}
+@media(prefers-color-scheme:dark){
+:root{--brand-color:#75afff;--brand-soft:#213858;--surface-card:#1e293b;--surface-card-border:#3d5069;--surface-canvas:#0f172a;--text-main:#f1f5f9;--text-muted:#b7c7dc;--teal:#42dfcc;--red:#ff987a;--grid:#20304a;--ghost:#93a7c2}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface-canvas);color:var(--text-main);font:16px/1.7 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header{width:min(1120px,93%);margin:auto}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{padding:17px 0;border-bottom:1px solid var(--surface-card-border);font-size:14px;color:var(--text-muted)}
+header b{display:flex;align-items:center;font-size:17px;color:var(--text-main);gap:9px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,35px);line-height:1.35;letter-spacing:-.025em;margin:24px 0 8px}
+h2{font-size:20px;line-height:1.5}
+main>p,small,.sub{color:var(--text-muted)}
+small,.sub,button{font-size:14px}
+button{cursor:pointer;background:var(--surface-canvas);border:1px solid var(--surface-card-border);border-radius:7px;padding:8px 13px;color:var(--text-main);font-family:inherit;font-weight:600;min-height:40px}
+button:hover:not(:disabled),button[aria-pressed=true]{background:var(--brand-soft);color:var(--brand-color);border-color:var(--brand-color)}
+button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button.primary,button.primary:hover:not(:disabled){background:#215ddd;color:white;border-color:#215ddd}
+button.primary:hover:not(:disabled){background:#174cbf}
+.interactive-lab{display:grid;grid-template-columns:1.14fr 1fr;margin:22px 0 18px;border:1px solid var(--surface-card-border);border-radius:10px;overflow:hidden}
+section,article{padding:22px;min-width:0}
+section{background:var(--surface-card);border-right:1px solid var(--surface-card-border)}
+#presets{display:flex;flex-wrap:wrap;gap:7px}
+#presets button{flex:auto;padding:6px 7px}
+canvas{display:block;width:100%;aspect-ratio:1.65;border-radius:8px;background:var(--surface-canvas);touch-action:none;cursor:crosshair}
+.plot{margin-top:14px;border-radius:8px;border:1px solid var(--surface-card-border);overflow:hidden;background:var(--surface-canvas)}
+.legend{display:flex;gap:6px 16px;justify-content:center;font-size:13px;padding:9px 4px;flex-wrap:wrap;border-top:1px solid var(--grid)}
+.blue{color:var(--brand-color)}.red{color:var(--red)}.teal{color:var(--teal)}
+.slider{background:var(--brand-soft);display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:7px;font-size:14px;margin:14px 0}
+input{flex:1;min-width:40px;height:24px;cursor:pointer}
+.lab-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:14px 0}
+.lab-metrics strong{display:block;font-size:20px}.lab-metrics small{font-size:13px}
+#status{margin-top:12px;font-size:14px;min-height:3.4em}
+nav{flex-wrap:nowrap;gap:4px;margin-bottom:23px}
+nav button{flex:1;border:none;border-radius:0;border-bottom:3px solid var(--grid);padding:6px 0;background:transparent}
+nav button[aria-pressed=true]{background:transparent}
+article{display:flex;flex-direction:column}
+article p{margin:9px 0}
+.eq{font:italic 20px/1.8 "Cambria Math","Times New Roman",serif;text-align:center;padding:10px 0}
+.eq sup,.eq sub{font-size:.7em}
+.values{background:var(--surface-card);border-radius:7px;border-left:3px solid var(--teal);padding:10px 13px;font-size:15px;line-height:1.85;margin:12px 0;overflow-wrap:anywhere}
+.matrix{display:inline-grid;grid-template-columns:repeat(2,1fr);gap:0 16px;border-left:2px solid;border-right:2px solid;vertical-align:middle;padding:2px 10px;text-align:right;font:16px/1.6 monospace}
+summary{cursor:pointer;color:var(--brand-color);font-weight:600}
+details{padding:10px 0;font-size:14px}
+article>.row{margin-top:auto;padding-top:14px;border-top:1px solid var(--grid)}
+#symbols{margin-bottom:10px}
+#symbols button{min-width:44px;font-family:serif;font-style:italic;font-size:18px;min-height:34px;padding:3px 8px;margin:0 5px 6px 0}
+#meaning{min-height:3.4em;margin:0 0 11px;font-size:14px;color:var(--text-muted)}
+aside{margin:24px 0 40px}aside button{margin:10px 8px 8px 0}
+#feedback{color:var(--teal);font-weight:600}
+@media(max-width:880px){.interactive-lab{grid-template-columns:1fr}section{border-right:none;border-bottom:1px solid var(--surface-card-border)}main,header{max-width:630px}}
+@media(max-width:540px){body{font-size:15px}section,article{padding:13px}header{font-size:12px}header b{font-size:14px}h1{margin-top:17px}button{padding:7px 10px}#presets button{font-size:13px;padding:6px 3px}.legend{gap:5px 10px;font-size:12px}.lab-metrics strong{font-size:17px}.lab-metrics small{font-size:12px}.eq{font-size:17px}.slider{gap:6px}.interactive-lab{margin-top:15px}canvas{aspect-ratio:1.25}nav{margin-bottom:16px}}
+</style>
+<header><b><svg width="28" height="28" viewBox="0 0 30 30" fill="none" stroke="var(--brand-color)" stroke-width="2.6" stroke-linecap="round"><path d="M3 27h13M9 24l6-14 9 6m-2 5 5-2 1-5"/><g fill="var(--surface-canvas)"><circle cx="9" cy="23" r="3"/><circle cx="15" cy="8" r="4"/></g></svg>Robotics Academy</b><span>P1 / Chapter 2 / Inverse kinematics</span></header>
+<main>
+<h1>Why can a straight arm get stuck?</h1>
+<p>Try to pull the tip inward. Compare the first step from Straight and Nearly straight with the same target.</p>
+<div class="interactive-lab">
+<section aria-label="Two-link arm lab">
+<div id="presets"><button>Bent</button><button>Nearly straight</button><button>Straight</button><button>Out of reach</button></div>
+<div class="plot">
+<canvas id="arm" tabindex="0" aria-label="Drag the target or use the arrow keys to move it by 5 cm." aria-describedby="status"></canvas>
+<div class="legend"><span class="blue">━ Arm</span><span class="red">⊕ Target</span><span class="teal">⬭ Velocity ellipse</span><span class="sub">┄ Next pose</span></div>
+</div>
+<div class="slider"><label for="lambda">Damping λ</label><input type="range" id="lambda" min=".002" max=".5" step=".002" value=".08"><b id="lam"></b><span>m/rad</span></div>
+<div class="lab-metrics">
+<div><small>Tip error · m</small><strong id="error"></strong></div>
+<div><small>Raw step · rad</small><strong id="raw"></strong></div>
+<div><small>Applied · rad</small><strong class="blue" id="actual"></strong></div>
+</div>
+<div class="row"><div><button class="primary" id="run">Step once</button> <button id="undo">Undo</button> <button id="reset">Reset</button></div><small id="count"></small></div>
+<p id="status" aria-live="polite"></p>
+<details><summary>Read the diagram</summary>The base is the origin. Right is +x and up is +y. Grid lines are 0.5 m apart. Dashed circles mark the reach limits. The teal ellipse shows the tip velocities possible with a joint speed norm up to 1 rad/s. Each 1 m/s is drawn as 0.24 m. The dashed arm previews the capped step. Drag the target or focus the diagram and use the arrow keys. Reset restores the selected pose, target and damping.</details>
+</section>
+<article aria-label="Step-by-step derivation">
+<nav aria-label="Derivation steps"><button>Pose</button><button>Jacobian</button><button>Cost</button><button>Solve</button><button>Check</button></nav>
+<div id="lesson" aria-live="polite"></div>
+<small>Select a symbol for its meaning, dimensions and units.</small>
+<div id="symbols"></div><p id="meaning"></p>
+<div class="row"><button id="prev">← Back</button><small id="page"></small><button class="primary" id="next">Next →</button></div>
+</article>
+</div>
+<aside><h2>Predict the first step</h2>
+<p>The arm points along +x at full extension. The target is (1.8, 0) m. What happens if you reduce λ from 0.080 to 0.002?</p>
+<div id="choices"><button>Retract immediately</button><button>Stay still</button><button>Reach farther</button></div>
+<p id="feedback" role="status"></p></aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const arm=$('arm'), ctx=arm.getContext('2d');
+const {sin,cos,hypot,abs,min,max}=Math;
+const fmt=(x,n=3)=>(abs(x)<.5*10**(-n)?0:x).toFixed(n);
+const vec=a=>'('+a.map(x=>fmt(x)).join(', ')+')';
+const presets=[
+ [[1.04,-1.40],[1.8,0]], [[.045,-.1],[1.8,0]], [[0,0],[1.8,0]], [[.65,-1.05],[2.35,.6]]
+];
+let preset=0,q,target,historyQ=[],step=0,selection=0,view;
+function reset(i){
+ preset=i; q=[...presets[i][0]];target=[...presets[i][1]];
+ historyQ=[];$('lambda').value='.08';render();
+}
+function fk([a,b]){
+ const elbow=[1.1*cos(a),1.1*sin(a)];
+ return {elbow,p:[elbow[0]+.9*cos(a+b),elbow[1]+.9*sin(a+b)]};
+}
+function solve(){
+ const {p,elbow}=fk(q),l=+$('lambda').value;
+ const [x,y]=p, e=[target[0]-x,target[1]-y];
+ const [a,b,c,d]=[-y,elbow[1]-y,x,x-elbow[0]];
+ // Solve (JᵀJ + λ²I) Δq = Jᵀe. Keep the raw step distinct from the applied step.
+ const A=a*a+c*c+l*l,B=a*b+c*d,D=b*b+d*d+l*l;
+ const h=[a*e[0]+c*e[1],b*e[0]+d*e[1]],det=A*D-B*B;
+ const dq=[(D*h[0]-B*h[1])/det,(A*h[1]-B*h[0])/det];
+ const norm=hypot(...dq),scale=norm>.35?.35/norm:1;
+ const u=dq.map(t=>t*scale),next=q.map((v,i)=>v+u[i]);
+ const X=a*a+b*b,Y=a*c+b*d,Z=c*c+d*d;
+ const s1=Math.sqrt((X+Z+hypot(X-Z,2*Y))/2),s2=abs(a*d-b*c)/s1;
+ const after=fk(next);
+ return {p,elbow,l,e,a,b,c,d,A,B,D,h,dq,norm,u,next,after,s1,s2,
+  angle:.5*Math.atan2(2*Y,X-Z),err:hypot(...e),errNext:hypot(after.p[0]-target[0],after.p[1]-target[1])};
+}
+function draw(s){
+ const w=arm.clientWidth,h=arm.clientHeight,r=devicePixelRatio||1;
+ arm.width=Math.round(w*r);arm.height=Math.round(h*r);ctx.scale(r,r);
+ const style=getComputedStyle(arm),color=k=>style.getPropertyValue('--'+k);
+ const blue=color('brand-color'),red=color('red'),teal=color('teal'),ghost=color('ghost'),white=color('surface-canvas');
+ // Fit the current and preview configurations, keeping the transform fixed during a drag.
+ if(!dragging){
+  const pts=[s.p,s.elbow,s.after.p,s.after.elbow,target];
+  const xs=pts.map(t=>t[0]),ys=pts.map(t=>t[1]);
+  const left=min(-.55,...xs)-.2,right=max(2.35,...xs)+.25;
+  const bottom=min(-.55,...ys)-.22,top=max(1.14,...ys)+.25;
+  const k=min(w/(right-left),h/(top-bottom));
+  view={k,ox:(w-(right+left)*k)/2,oy:(h+(top+bottom)*k)/2};
+ }
+ const {k,ox,oy}=view;
+ const X=x=>ox+x*k,Y=y=>oy-y*k;
+ function line([x,y],[a,b],col,width=1,dash=[]){
+  ctx.strokeStyle=col;ctx.setLineDash(dash);ctx.lineWidth=width;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(X(x),Y(y));ctx.lineTo(X(a),Y(b));ctx.stroke();ctx.setLineDash([]);
+ }
+ function circle([x,y],radius,col,fill,width=2){
+  ctx.beginPath();ctx.arc(X(x),Y(y),radius,0,2*Math.PI);
+  if(fill){ctx.fillStyle=fill;ctx.fill()}ctx.strokeStyle=col;ctx.lineWidth=width;ctx.stroke();
+ }
+ const o=[0,0];
+ for(let t=-5;t<=5;t+=.5){
+  line([t,-5],[t,5],color('grid'));line([-5,t],[5,t],color('grid'));
+ }
+ line([-5,0],[5,0],color('surface-card-border'));line([0,-5],[0,5],color('surface-card-border'));
+ ctx.setLineDash([4,5]);for(const rad of [.2,2])circle(o,k*rad,ghost,null,1);ctx.setLineDash([]);
+ ctx.font='13px system-ui';ctx.fillStyle=color('text-muted');
+ ctx.fillText('x',w-16,oy-8);ctx.fillText('y',ox+8,16);ctx.fillText('0',ox-16,oy+18);
+ ctx.fillText('1 m',X(1)-11,oy+21);
+ const {p,elbow,after}=s;
+ ctx.save();ctx.translate(X(p[0]),Y(p[1]));ctx.rotate(-s.angle);
+ ctx.beginPath();ctx.ellipse(0,0,k*.24*s.s1,k*.24*s.s2,0,0,2*Math.PI);
+ ctx.fillStyle=teal;ctx.globalAlpha=.16;ctx.fill();ctx.globalAlpha=1;ctx.lineWidth=2;ctx.strokeStyle=teal;ctx.stroke();ctx.restore();
+ line(o,after.elbow,ghost,3,[6,6]);line(after.elbow,after.p,ghost,3,[6,6]);
+ line(o,elbow,blue,10);line(elbow,p,blue,10);
+ ctx.globalAlpha=.22;line(o,elbow,white,2);line(elbow,p,white,2);ctx.globalAlpha=1;
+ line(p,target,red,2,[4,5]);
+ for(const [pos,radius] of [[o,10],[elbow,9],[p,7]]){
+  circle(pos,radius,blue,white,3);circle(pos,2,blue,blue);
+ }
+ const [x,y]=target;
+ circle(target,9,red,null,2);
+ line([x-14/k,y],[x+14/k,y],red,2);line([x,y-14/k],[x,y+14/k],red,2);
+ const symbol=$('symbols').querySelector('[aria-pressed=true]')?.textContent;
+ function tag(pos,label,col){
+  ctx.font='italic bold 16px serif';ctx.textAlign='center';
+  const px=max(13,min(w-15,X(pos[0]))),py=max(16,min(h-6,Y(pos[1])+5));
+  ctx.strokeStyle=white;ctx.lineWidth=4;ctx.strokeText(label,px,py);
+  ctx.fillStyle=col;ctx.fillText(label,px,py);
+ }
+ const offset=(p,theta,r)=>[p[0]+r*cos(theta)/k,p[1]+r*sin(theta)/k];
+ if(symbol==='q'){
+  function arc(pos,base,angle,label){
+   const t=Math.atan2(sin(angle),cos(angle)),r=min(32,k*.27);
+   line(pos,offset(pos,base,r+13),ghost,1,[3,4]);
+   ctx.beginPath();ctx.arc(X(pos[0]),Y(pos[1]),r,-base,-base-t,t>0);
+   ctx.strokeStyle=blue;ctx.lineWidth=1.5;ctx.stroke();
+   tag(offset(pos,base+t/2+(abs(t)<0.5 ? 0.44 : 0),r+12),label,blue);
+  }
+  arc(o,0,q[0],'q₁');arc(elbow,q[0],q[1],'q₂');
+ }else if(symbol==='l'){
+  tag(offset(elbow.map(v=>v/2),q[0]+Math.PI/2,18),'l₁',blue);
+  tag(offset(p.map((v,i)=>(v+elbow[i])/2),q[0]+q[1]+Math.PI/2,18),'l₂',blue);
+ }else if(symbol==='p'){
+  tag(offset(p,Math.PI/2,22),'p',blue);tag(offset(target,-Math.PI/2,25),'pᵈ',red);
+ }else if(symbol==='e' && s.err*k>34){
+  tag(offset(p.map((v,i)=>(v+target[i])/2),Math.atan2(s.e[1],s.e[0])+Math.PI/2,15),'e',red);
+ }else if(symbol==='J'||symbol==='σ₂'){
+  ctx.setLineDash([3,3]);
+  const tip=offset(p,s.angle+Math.PI/2,k*.24*s.s2);
+  line(offset(p,s.angle-Math.PI/2,k*.24*s.s2),tip,teal,3);
+  tag(offset(tip,s.angle+Math.PI/2,19),'σ₂',teal);
+ }else if(symbol==='Δq'||symbol==='u'){
+  line(elbow,after.elbow,teal,2,[2,3]);line(p,after.p,teal,2,[2,3]);
+ }
+}
+const symbols={
+ q:'q = (q₁, q₂)ᵀ ∈ ℝ² in radians. Measure q₁ from the x axis and q₂ from the first link. Counterclockwise is positive.',
+ l:'The two link lengths are l₁ = 1.1 m and l₂ = 0.9 m.',
+ p:'p = (x, y)ᵀ ∈ ℝ² is the tip position in the base frame. The target is pᵈ in the same frame, in meters.',
+ e:'e = pᵈ − p ∈ ℝ² points from the blue tip to the red target. Its length is the distance in meters.',
+ J:'J ∈ ℝ²ˣ² is the position Jacobian in m/rad. Column i gives the tip derivative when only joint i moves.',
+ 'Δq':'Δq ∈ ℝ² is the requested change in joint angles in radians. ‖Δq‖ is its Euclidean length.',
+ 'σ₂':'σ₂ is the smaller singular value of J in m/rad. When it vanishes, the velocity ellipse collapses to a line segment.',
+ 'λ':'λ > 0 sets the damping in m/rad. The penalty λ²‖Δq‖² has units of m², like squared distance.',
+ L:'L is the scalar loss in m². The squared norm ‖v‖² = vᵀv sums squared components.',
+ '∇':'∇L ∈ ℝ² collects derivatives with respect to both angle increments in m²/rad. Here zero gradient identifies the unique minimum.',
+ I:'I is the dimensionless 2 × 2 identity matrix. Adding λ²I changes only the two diagonal entries.',
+ 'ᵀ':'The superscript T transposes a matrix. If J is m × n, Jᵀ is n × m with the same units.',
+ A:'A = JᵀJ + λ²I is symmetric positive definite for λ > 0. It has shape 2 × 2 and units m²/rad².',
+ b:'b = Jᵀe ∈ ℝ² in m²/rad. Each entry is the dot product of a column of J with e.',
+ u:'u ∈ ℝ² is the applied joint increment in radians after capping the raw step. A zero request stays zero.'
+};
+const matrix=(a,b,c,d)=>'<span class="matrix">'+[a,b,c,d].map(v=>'<span>'+fmt(v)+'</span>').join('')+'</span>';
+function lesson(s){
+ const {a,b,c,d,A,B,D,p,e,l,dq,u,h,s2}=s;
+ const pages=[
+ ['Find the tip position','The second link points at the sum of the two angles. Add the projections of the links along each axis.',
+ 'x = l₁ cos q₁ + l₂ cos(q₁ + q₂)<br>y = l₁ sin q₁ + l₂ sin(q₁ + q₂)',
+ 'Subtract the current position from the target to find the desired displacement <b class="red">e = pᵈ − p</b>.',
+ `Angles q = ${vec(q)} rad<br>Tip p = ${vec(p)} m<br>Target pᵈ = ${vec(target)} m<br><b class="red">Error e = ${vec(e)} m</b>`,
+ ['q','l','p','e']],
+ ['Which way does each joint move the tip?','The shoulder moves both links. The elbow moves only the second. Let θ = q₁ + q₂ and differentiate each projection.',
+ '∂x/∂q₁ = −l₁ sin q₁ − l₂ sin θ = −y<br>∂x/∂q₂ = −l₂ sin θ<br>∂y/∂q₁ = x　&nbsp; ∂y/∂q₂ = l₂ cos θ',
+ 'Rows correspond to x and y, columns to q₁ and q₂. A first-order expansion gives <b>p(q + Δq) ≈ p(q) + JΔq</b>. We want JΔq close to e.',
+ `J = ${matrix(a,b,c,d)} m/rad<br>Smaller singular value σ₂ = ${fmt(s2,4)} m/rad`,
+ ['J','Δq','σ₂','e']],
+ ['Why penalize the step?','Near a singularity, a small move along the short axis can require large joint rotations. Let z = Δq. Damping λ sets the price of those rotations.',
+ 'L(z) = ‖Jz − e‖² + λ²‖z‖²',
+ 'Expand the squares. The two cross terms are scalar transposes, so they combine into −2zᵀJᵀe. Write zᵀz as zᵀIz.',
+ `L = zᵀ(JᵀJ + λ²I)z − 2zᵀJᵀe + eᵀe<br>λ² = ${fmt(l*l,6)} m²/rad²<br>At rest, L(0) = ${fmt(s.err**2,5)} m²`,
+ ['λ','L','ᵀ','I','Δq']],
+ ['Set the gradient to zero','Let z = Δq, A = JᵀJ + λ²I and b = Jᵀe. Symmetry gives (A + Aᵀ)z = 2Az for the quadratic term. The constant term drops out.',
+ '∇L = 2Az − 2b = 0<br>Az = b　⇒　Δq = A⁻¹b',
+ 'For every nonzero v, vᵀAv = ‖Jv‖² + λ²‖v‖² > 0. The solution is unique. The solver uses unrounded values.',
+ `A ≈ ${matrix(A,B,B,D)}<br>b ≈ ${vec(h)}<br><b class="blue">Δq ≈ ${vec(dq)} rad</b>`,
+ ['A','b','∇','Δq','λ']],
+ ['Check the actual position','The linear approximation is local. Cap the step at 0.35 rad as in the original lab, then evaluate the new tip position using the full geometry.',
+ 'u = Δq / max(1, ‖Δq‖ / 0.35)<br>q<sub>new</sub> = q + u',
+ 'The dashed arm previews the new pose. Does its tip get closer? The cap is an extra rule in this lab. Damping alone does not guarantee a decrease at every step.',
+ `Applied u = ${vec(u)} rad<br>New tip p(q + u) = ${vec(s.after.p)} m<br><b>Error ${fmt(s.err,4)} → ${fmt(s.errNext,4)} m</b>`,
+ ['u','Δq','p','e']]
+ ];
+ const [title,intro,eq,why,nums,keys]=pages[step];
+ $('lesson').innerHTML=`<h2>${title}</h2><p>${intro}</p><div class="eq">${eq}</div><p>${why}</p><div class="values">${nums}</div>`;
+ if(step===3){
+  const det=A*D-B*B;
+  $('lesson').insertAdjacentHTML('beforeend',`<details><summary>Show elimination</summary>
+  <p>The rows of A are (α, β) and (β, γ). Multiply αz₁ + βz₂ = b₁ by γ and subtract β times the second equation βz₁ + γz₂ = b₂. This eliminates z₂. Repeat with the roles reversed to eliminate z₁.</p>
+  D = αγ − β² ≈ ${fmt(det,7)}<br>
+  z₁ = (γb₁ − βb₂) / D ≈ ${fmt(dq[0],5)} rad<br>
+  z₂ = (αb₂ − βb₁) / D ≈ ${fmt(dq[1],5)} rad</details>`);
+ }
+ const box=$('symbols');
+ if(box.dataset.step!==String(step)){
+  box.dataset.step=step;selection=0;
+  box.replaceChildren(...keys.map((key,i)=>{
+   const btn=document.createElement('button');btn.textContent=key;
+   btn.onclick=()=>{selection=i;selectSymbol(solve())};return btn;
+  }));
+ }
+ function selectSymbol(s){
+  Array.from(box.children).forEach((btn,i)=>btn.setAttribute('aria-pressed',i===selection));
+  $('meaning').textContent=symbols[keys[selection]];
+  draw(s);
+ }
+ selectSymbol(s);
+ $('page').textContent=`Step ${step+1} / 5`;
+ $('prev').disabled=step===0;$('next').disabled=step===4;
+ document.querySelectorAll('nav button').forEach((btn,i)=>btn.setAttribute('aria-pressed',i===step));
+}
+function render(){
+ const s=solve(),r=hypot(...target);
+ $('lam').textContent=fmt(s.l);
+ $('error').textContent=fmt(s.err,4);$('raw').textContent=fmt(s.norm,4);
+ $('actual').textContent=fmt(hypot(...s.u),4);
+ $('count').textContent='Steps taken · '+historyQ.length;
+ $('undo').disabled=!historyQ.length;
+ $('run').disabled=s.err<1e-4 || s.norm<1e-10;
+ $('status').textContent=[
+  r>2+1e-10||r<.2-1e-10?'Target radius '+fmt(r,2)+' m is outside the reachable interval [0.2, 2] m.':'',
+  s.err<1e-4?'Target reached within 0.1 mm.':s.norm<1e-10?'The error is perpendicular to both columns of J. The step is zero. Try Nearly straight.':
+  s.norm>.35?'The 0.35 rad cap is active. Increase damping and watch the raw step.':
+  'Drag the target or use the arrow keys. The next step gives a tip error of '+fmt(s.errNext,4)+' m.'
+ ].join('');
+ Array.from($('presets').children).forEach((btn,i)=>btn.setAttribute('aria-pressed',i===preset&&target.every((x,j)=>x===presets[i][1][j])));
+ lesson(s);
+}
+let dragging=false;
+function move(x,y){
+ target=[max(-2.6,min(2.6,x)),max(-2.6,min(2.6,y))];
+ render();
+}
+function point(ev){
+ const rect=arm.getBoundingClientRect();
+ move((ev.clientX-rect.left-view.ox)/view.k,(view.oy-ev.clientY+rect.top)/view.k);
+}
+arm.onpointerdown=ev=>{dragging=true;arm.setPointerCapture(ev.pointerId);point(ev)};
+arm.onpointermove=ev=>{if(dragging)point(ev)};
+arm.onlostpointercapture=()=>{dragging=false;render()};
+arm.onkeydown=ev=>{
+ const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[ev.key];
+ if(dir){ev.preventDefault();move(target[0]+dir[0]*.05,target[1]+dir[1]*.05)}
+};
+Array.from($('presets').children).forEach((b,i)=>b.onclick=()=>reset(i));
+$('lambda').oninput=render;
+$('reset').onclick=()=>reset(preset);
+$('run').onclick=()=>{historyQ.push(q);q=solve().next;render()};
+$('undo').onclick=()=>{q=historyQ.pop();render()};
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{step=i;lesson(solve())});
+$('prev').onclick=()=>{step--;lesson(solve())};
+$('next').onclick=()=>{step++;lesson(solve())};
+Array.from($('choices').children).forEach((b,i)=>b.onclick=()=>{
+ Array.from($('choices').children).forEach((btn,j)=>btn.setAttribute('aria-pressed',i===j));
+ $('feedback').textContent=[
+  'Try again. The target is reachable. Look at the first row of J. Can either joint change x to first order?',
+  'Correct. The first row of J is zero and e = (−0.2, 0)ᵀ m, so Jᵀe = 0. Every positive damping value gives a zero step. Start with a small elbow bend to change that.',
+  'Try again. The two links already span their combined length of 2 m. Does changing λ change the columns of J?'
+ ][i];
+});
+reset(0);
+new ResizeObserver(()=>draw(solve())).observe(arm);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>draw(solve()));
+</script></html>

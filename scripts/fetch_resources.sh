@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="/home/antigravity/robotics_academy/resources"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)/resources"
 BOOKS_DIR="${ROOT}/books"
 REPOS_DIR="${ROOT}/repos"
 CMU_HW_DIR="${REPOS_DIR}/cmu_16_745_hw"
@@ -54,12 +54,13 @@ clone_repo "${REPOS_DIR}/f1tenth_labs" "https://github.com/f1tenth/f1tenth_labs.
 clone_repo "${REPOS_DIR}/kinematic-icp" "https://github.com/PRBonn/kinematic-icp.git"
 
 echo "=== Generating resources/RESOURCE_INDEX.md ==="
-python3 - <<'PY'
+python3 - "$ROOT" <<'PY'
 import hashlib
 import subprocess
+import sys
 from pathlib import Path
 
-root = Path("/home/antigravity/robotics_academy/resources")
+root = Path(sys.argv[1])
 books = root / "books"
 repos = root / "repos"
 

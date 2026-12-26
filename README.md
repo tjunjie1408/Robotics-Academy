@@ -63,3 +63,13 @@ Third-party open PDFs and upstream GitHub repositories (`resources/books/`, `res
 ## License
 
 Original textbook prose, helpers, visualization scripts, homework templates, and test suites are released under the [MIT License](LICENSE). Third-party textbooks, course materials, and datasets remain under their respective upstream licenses.
+
+## Interactive worked examples
+
+Open **Interactive worked examples** on the book homepage or expand the question beside a chapter equation. Move the slider, select a numbered step, then select a symbol to see the definition used in this section. The source link returns to the original explanation. A second link opens the chapter lab.
+
+[Chapter 2's standalone arm lesson](assets/lessons/arm.html) also works directly in a browser without a Quarto build. Compare **Straight** and **Nearly straight** before changing the damping. The lesson separates the raw joint increment from the applied increment after the 0.35 rad limit. In the original Chapter 2 canvas, turn off **Auto-solve** before choosing a preset to inspect one iteration at a time.
+
+Chapter quizzes provide an optional **Try without scoring** button. The original graded action still saves the selection and displays all explanations. The capstone keeps its original grading flow.
+
+See [the source map and checks](TEACHING_NOTES.md) for assumptions, reproducible examples and tests.

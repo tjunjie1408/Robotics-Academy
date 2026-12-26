@@ -20,6 +20,17 @@
     }
   }
 
+  // Quiz strings mix TeX, emphasis and C++ templates such as unique_ptr<Msg>.
+  // Escape first so the browser cannot interpret type parameters as elements.
+  function formatText(value) {
+    const span = document.createElement("span");
+    span.textContent = value;
+    return span.innerHTML
+      .replace(/&lt;(\/?strong)&gt;/g, "<$1>")
+      .replace(/\x60([^\x60]+)\x60/g, "<code>$1</code>")
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  }
+
   function loadState() {
     try {
       return JSON.parse(localStorage.getItem(PAGE_KEY) || "{}");
@@ -82,15 +93,16 @@
     });
 
     const letters = ["A", "B", "C", "D", "E", "F"];
+    const summary = formatText(data.summary || "");
     let html = isCorrect
-      ? `<strong>✓ Correct (Selected ${letters[selectedIdx]})</strong>: ${data.summary || ""}`
-      : `<strong>✗ Incorrect (You selected ${letters[selectedIdx]}; correct answer is ${letters[data.answer]})</strong>: ${data.summary || ""}`;
+      ? `<strong>✓ Correct (Selected ${letters[selectedIdx]})</strong>: ${summary}`
+      : `<strong>✗ Incorrect (You selected ${letters[selectedIdx]}; correct answer is ${letters[data.answer]})</strong>: ${summary}`;
 
     if (Array.isArray(data.explanations) && data.explanations.length > 0) {
       html += `<ul class="quiz-opt-breakdown">`;
       data.explanations.forEach((exp, idx) => {
         const tag = idx === data.answer ? " (Correct)" : "";
-        html += `<li><strong>${letters[idx]}${tag}:</strong> ${exp}</li>`;
+        html += `<li><strong>${letters[idx]}${tag}:</strong> ${formatText(exp)}</li>`;
       });
       html += `</ul>`;
     }
@@ -154,7 +166,7 @@
 
       const letters = ["A", "B", "C", "D", "E", "F"];
       const legend = document.createElement("legend");
-      legend.innerHTML = data.prompt;
+      legend.innerHTML = formatText(data.prompt);
       fs.appendChild(legend);
 
       const optsDiv = document.createElement("div");
@@ -168,7 +180,7 @@
         radio.value = String(idx);
         const span = document.createElement("span");
         span.className = "opt-label";
-        span.innerHTML = `<strong>${letters[idx]}.</strong> ${optText}`;
+        span.innerHTML = `<strong>${letters[idx]}.</strong> ${formatText(optText)}`;
         lbl.appendChild(radio);
         lbl.appendChild(span);
         optsDiv.appendChild(lbl);
@@ -189,6 +201,29 @@
       fs.appendChild(fb);
 
       renderMath(fs);
+
+      // Leave the capstone and persisted grading contract unchanged.
+      if (!qid.startsWith("cap_")) {
+        const practice = document.createElement("button");
+        practice.type = "button";
+        practice.className = "lab-btn-secondary quiz-practice";
+        practice.textContent = "Try without scoring";
+        actions.prepend(practice);
+        practice.addEventListener("click", () => {
+          const checked = fs.querySelector("input:checked");
+          fs.querySelectorAll(".quiz-option").forEach(label => label.classList.remove("is-correct", "is-wrong"));
+          const ok = checked && Number(checked.value) === data.answer;
+          fb.className = "quiz-feedback show " + (ok ? "pass" : "warn");
+          fb.textContent = !checked ? "Select an option first." : ok
+            ? "Correct. Use Check Answer to save this choice and see the derivation."
+            : "Try again or choose Check Answer for the full explanation. Your score is unchanged.";
+        });
+      }
+      optsDiv.addEventListener("change", () => {
+        optsDiv.querySelectorAll("label").forEach(label => label.classList.remove("is-correct", "is-wrong"));
+        fb.className = "quiz-feedback";
+        fb.replaceChildren();
+      });
 
       submitBtn.addEventListener("click", () => {
         const checked = fs.querySelector(`input[name="${CSS.escape(qid)}"]:checked`);
@@ -224,14 +259,12 @@
     });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      initQuizzes();
-      initRangeFallbacks();
-    });
-  } else {
+  function initialize() {
+    document.querySelectorAll(".interactive-lab-desc, .lab-controls label").forEach(renderMath);
     initQuizzes();
     initRangeFallbacks();
   }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initialize);
+  else initialize();
 })();
 </script>

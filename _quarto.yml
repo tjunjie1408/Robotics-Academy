@@ -3,6 +3,7 @@ project:
   output-dir: _book
   resources:
     - assets/katex/**
+    - assets/lessons/**
     - homework/**
 
 book:
@@ -36,8 +37,8 @@ book:
 format:
   html:
     theme:
-      light: cosmo
-      dark: darkly
+      light: [cosmo, assets/offline.scss]
+      dark: [darkly, assets/offline.scss]
     lang: en
     toc: true
     toc-depth: 3

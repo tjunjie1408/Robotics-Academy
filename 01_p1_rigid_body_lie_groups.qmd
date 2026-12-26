@@ -110,6 +110,7 @@ The figure below reproduces all three Euclidean failure modes live in Python:
 ```{python}
 #| label: fig-rotation-failures
 #| fig-cap: "Three fundamental failures of Euclidean methods on 3D rotations: (a) naive matrix averaging collapses det((R1+R2)/2) to 0 at 180 deg; (b) ZYX Euler-rate Jacobian loses rank at pitch ±90 deg (Gimbal Lock) with diverging condition number; (c) explicit forward Euler integration exponentially loses orthogonality, whereas SO(3) exponential integration preserves machine precision."
+#| fig-alt: "Rotation averaging loses determinant, pitch at 90 degrees makes the Euler Jacobian singular, and Euler integration loses orthogonality."
 import numpy as np
 import matplotlib.pyplot as plt
 from robotics_lab.plot_style import apply_style, PALETTE
@@ -272,6 +273,19 @@ $$
 $$
 In the interactive `<canvas>` sandbox at the end of this chapter, you will directly drag $\Delta t$ and $\omega$ to watch naive Euler spiral off the circle while `se2_exp` locks onto the exact arc.
 
+
+```{=html}
+<details class="study" lang="en" id="study-arc" data-lesson="arc">
+<summary><span>Worked example · 01</span> Why does forward motion produce sideways displacement in a turn?</summary>
+<div class="study-body">
+<p class="study-source">From this chapter · SE(2) exponential and the se2Exp implementation</p>
+<div class="study-work"></div>
+<p class="study-note">The chapter’s small-angle matrix retains terms through first order in θ, with an O(θ²) remainder. Through second order both diagonal entries are 1 − θ²/6. In the sandbox, constant v, ω and Δt give equal-length Euler steps with a fixed turn. Unless the turn is a multiple of 2π, their endpoints lie on a shifted circle. Read “spiral” in the original discussion as outward deviation from the reference arc, not unbounded radial growth.</p>
+<div class="study-links"><a href="#lab-se2-integrator">Try the chapter lab ↓</a></div>
+</div>
+</details>
+```
+
 ### `SO(3)`: `hat`/`vee`, Rodrigues' Formula, and the $\theta = \pi$ Singularity
 
 For $\mathbf{R}(t) \in SO(3)$, differentiating $\mathbf{R}^\top\mathbf{R} = \mathbf{I}$ implies $\mathbf{R}^\top\dot{\mathbf{R}}$ is skew-symmetric. Define the linear isomorphism `hat` ($[\cdot]_\times$) and its inverse `vee` ($(\cdot)^\vee$):
@@ -416,6 +430,7 @@ The next figure contrasts an $SE(3)$ screw geodesic against naive linear transla
 ```{python}
 #| label: fig-se3-screw-vs-euler
 #| fig-cap: "Lie-group screw geodesics vs naive Euclidean interpolation/integration: (a) in 3D, the SE(3) geodesic performs smooth rigid rotation and translation around a fixed screw axis, while linear translation + Euler interpolation twists severely across the ±180 deg yaw boundary; (b) in SE(2), constant body-twist exponential integration lands squarely on the true circular arc, whereas forward Euler spirals outward."
+#| fig-alt: "SE(3) interpolation around a screw axis and planar SE(2) arc samples compared with Euler steps."
 import numpy as np
 import matplotlib.pyplot as plt
 from robotics_lab.plot_style import apply_style, PALETTE

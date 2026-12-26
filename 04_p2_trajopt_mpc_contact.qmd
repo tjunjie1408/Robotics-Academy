@@ -184,6 +184,7 @@ We run iLQR on a nonlinear midpoint-integrated unicycle robot starting at $(0, 0
 ```{python}
 #| label: fig-ilqr-obstacle-avoidance
 #| fig-cap: "Nonlinear iLQR trajectory optimization around a circular obstacle: (a) spatial trajectory snapshots at iterations 0, 2, 6, and 15 (iter 0 pierces the obstacle, iter 2 bends sharply around it, iter 6–15 refine smoothness and goal arrival); (b) monotonic total cost decay across iterations; (c) minimum clearance from obstacle boundary and optimal control profiles (v, ω)."
+#| fig-alt: "Successive iLQR paths around a circular obstacle with cost, clearance and control traces."
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -404,6 +405,7 @@ $$\min_{\mathbf{u}_{0:H-1}} \sum_{j=0}^{H-1} \Bigl(w_y (y_{j+1} - y^{\mathrm{ref
 ```{python}
 #| label: fig-mpc-delay-comp
 #| fig-cap: "Closed-loop receding-horizon MPC tracking a rapid double-lane-change chicane under 0.18 s pure actuator delay (k_d = 6 steps at dt = 0.03 s), |ω| ≤ 3.2 rad/s, and slew limit |dω/dt| ≤ 14 rad/s²: (a) lateral path tracking comparing uncompensated versus delay-compensated MPC; (b) tracking error magnitude; (c) commanded angular velocity and applied delayed input slew profile."
+#| fig-alt: "Chicane tracking with and without delay compensation, including lateral error and control limits."
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import minimize
@@ -571,6 +573,19 @@ $$w_k = \frac{\exp\!\left(-\dfrac{J^{(k)} - J_{\min}}{\lambda}\right)}{\sum_{j=1
 
 </div>
 </details>
+
+
+```{=html}
+<details class="study" lang="en" id="study-mppi" data-lesson="mppi">
+<summary><span>Worked example · 04</span> How does temperature change the winning trajectory’s weight?</summary>
+<div class="study-body">
+<p class="study-source">From this chapter · MPPI minimum-cost shift and normalization</p>
+<div class="study-work"></div>
+<p class="study-note">Three fixed illustrative costs isolate temperature. The live lab resamples 80 paths per frame. If multiple samples tie for minimum cost, they share the weight equally in the zero-temperature limit.</p>
+<div class="study-links"><a href="#lab-mppi-playground">Try the chapter lab ↓</a></div>
+</div>
+</details>
+```
 
 ### 4.2 Conceptual Bridge: Your `ApexPINN` `simulator.py` IS Already an MPPI Engine!
 
@@ -952,6 +967,7 @@ Drop a $1\text{ kg}$ block from $y_0 = 1.0\text{ m}$ with initial horizontal vel
 ```{python}
 #| label: fig-contact-stick-slip
 #| fig-cap: "Non-smooth rigid contact with Moreau time-stepping LCP and Coulomb friction cone (m = 1 kg, μ = 0.45, e = 0.55): (a) normal gap height φ(q) ≥ 0 and discrete normal impulse spikes during bouncing; (b) tangential velocity v_x showing sliding deceleration, zero-velocity stick plateaus, and periodic breakaway slip under an oscillating push; (c) tangential friction force f_t riding tightly inside the ±μN Coulomb friction cone."
+#| fig-alt: "Contact impulses at impacts, tangential velocity and the friction bounds during stick and slip."
 import numpy as np
 import matplotlib.pyplot as plt
 

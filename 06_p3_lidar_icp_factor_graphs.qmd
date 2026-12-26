@@ -99,6 +99,7 @@ The figure below builds a live `480 × 680` (`0.05 m/px`) occupancy grid straigh
 ```{python}
 #| label: fig-log-odds-deskew
 #| fig-cap: "Real TurtleBot4 (macfirst_floor_take_1) Log-Odds occupancy mapping and LiDAR rolling-scan deskewing: (a) full Bresenham map from raw /odom showing double-wall drift ghosting, (b) zoomed real-wall overlay vs. Olin blueprint, and (c) straight-wall shear caused by spinning LiDAR during rotation and corrected by SE(2) interpolation"
+#| fig-alt: "Occupancy grid, real scan deskew comparison and a synthetic rotating scanner facing a straight wall."
 #| fig-width: 11.8
 #| fig-height: 4.55
 
@@ -346,6 +347,19 @@ Standard $L_2$ loss penalizes residual $e_i$ quadratically ($e_i^2$), so **a sin
 | **Huber** (cutoff $k$) | $\frac{1}{2}e^2$ ($\|e\|\le k$); $k(\|e\|-\frac{k}{2})$ ($\|e\|>k$) | $\min\!\bigl(1,\; k/\|e\|\bigr)$ | Convex, linear tail (bounded influence) |
 | **Cauchy / Lorentzian** | $\frac{k^2}{2}\log\!\bigl(1+(e/k)^2\bigr)$ | $\dfrac{1}{1 + (e/k)^2}$ | Aggressively rejects extreme outliers (used in `kinematic-icp` family) |
 
+
+```{=html}
+<details class="study" lang="en" id="study-huber" data-lesson="huber">
+<summary><span>Worked example · 06</span> Does a tenfold increase in error give an outlier ten times the influence?</summary>
+<div class="study-body">
+<p class="study-source">From this chapter · IRLS weight table and Step ICP</p>
+<div class="study-work"></div>
+<p class="study-note">The interactive lab sets k = 0.22. The real-scan comparison uses k = 0.12 m. A single residual illustrates the weight and loss derivative. The full alignment also depends on the other correspondences.</p>
+<div class="study-links"><a href="#lab-icp-robust">Try the chapter lab ↓</a></div>
+</div>
+</details>
+```
+
 <details class="derivation-details">
 <summary>Click to expand full derivation: Umeyama SVD reflection-guard proof and Point-to-Plane / IRLS equivalence</summary>
 <div class="derivation-body">
@@ -385,6 +399,7 @@ We register two real TurtleBot4 scans (`scan 110 → scan 100`, true forward dis
 ```{python}
 #| label: fig-real-icp
 #| fig-cap: "Real TurtleBot4 scan alignment (scan 110 → scan 100): (a) before/after SVD ICP registration, (b) Point-to-Point vs. Point-to-Plane RMSE convergence, and (c) asymmetric 30% outlier test showing L2 pulled off the wall while Huber stays locked"
+#| fig-alt: "ICP alignment and convergence with a comparison of least squares and Huber under outliers."
 #| fig-width: 11.8
 #| fig-height: 4.35
 
@@ -622,6 +637,7 @@ We construct a 40-pose closed loop trajectory ($120$ optimization variables) cor
 ```{python}
 #| label: fig-pose-graph-slam
 #| fig-cap: "2D Pose-Graph SLAM with 40 poses (120 variables): (a) drifting open-loop odometry vs. loop-closed MAP estimate, (b) Gauss-Newton cost convergence & Hessian smallest-eigenvalue jump, and (c) spy(H) block-sparse information matrix highlighting the odometry band and far-field loop-closure blocks"
+#| fig-alt: "Loop closures correct accumulated odometry drift and add off-diagonal blocks to the pose-graph system."
 #| fig-width: 11.8
 #| fig-height: 4.4
 

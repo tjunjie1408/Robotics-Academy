@@ -11,7 +11,7 @@ import yaml
 from PIL import Image
 from scipy.ndimage import distance_transform_edt
 
-ACADEMY_ROOT = Path("/home/antigravity/robotics_academy")
+ACADEMY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BAG_TAKE1 = ACADEMY_ROOT / "resources/repos/robot_localization/bags/macfirst_floor_take_1"
 DEFAULT_BAG_TAKE2 = ACADEMY_ROOT / "resources/repos/robot_localization/bags/macfirst_floor_take_2"
 DEFAULT_MAP_YAML = ACADEMY_ROOT / "resources/repos/robot_localization/maps/mac_1st_floor_final.yaml"

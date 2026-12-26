@@ -9,6 +9,23 @@ Every primary open textbook PDF, official course repository, **real Clearpath Tu
 Typical robotics tutorials start by asking you to copy `ros2 launch nav2_bringup` or call `scipy.spatial.transform.Rotation`. This curriculum takes the opposite route: **derive every equation from first principles -> validate it in live Python/C++ simulations against real `.db3` bag telemetry -> break intuition interactively inside browser HTML5 `<canvas>` sandboxes -> pass 52 self-grading quiz questions and 4 automated homework suites (including strict `EIGEN_RUNTIME_NO_MALLOC` zero-heap-allocation C++17 checks).**
 :::
 
+::: {.bridge-note}
+**Interactive worked examples**
+
+Choose a question, predict what will change, then move the slider. Each example links back to its source section and the original lab. The small numerical examples illustrate the equations. The chapter experiments identify the measured data they use.
+
+- [01 · Why does forward motion produce sideways displacement in a turn?](01_p1_rigid_body_lie_groups.qmd#study-arc)
+- [02 · Why is it hard to retract a straight arm?](02_p1_kinematics_and_dynamics.qmd#study-arm)
+- [03 · How much phase margin does 0.1 s of delay cost?](03_p2_integrators_feedback_lqr.qmd#study-delay)
+- [04 · How does temperature change the winning trajectory’s weight?](04_p2_trajopt_mpc_contact.qmd#study-mppi)
+- [05 · Which way does the estimate move as sensor noise increases?](05_p3_bayesian_filters_ekf_pf.qmd#study-kf)
+- [06 · Does a tenfold increase in error give an outlier ten times the influence?](06_p3_lidar_icp_factor_graphs.qmd#study-huber)
+- [07 · How far apart are x and y in memory?](07_p4_modern_cpp_eigen.qmd#study-layout)
+- [08 · Why do equally distant LiDAR returns produce different braking decisions?](08_p4_ros2_realtime_f1tenth.qmd#study-ttc)
+
+For a local build, check the resource audit below. Optional readings that are absent appear as *missing*.
+:::
+
 ## Learning Sequence: Strictly `P1 -> P2 -> P3 -> P4`
 
 ```mermaid

@@ -109,6 +109,19 @@ In column-major layout, `local_pts` sits in memory as `[x0, y0, x1, y1, x2, y2, 
 
 > **Note on fixed-size vectorizable alignment**: Types such as `Eigen::Vector4d`, `Eigen::Matrix4d`, and `Eigen::Isometry3d` require 16- or 32-byte alignment for SSE/AVX instructions. C++17 over-aligned `operator new` eliminates most legacy heap-alignment bugs for `std::make_unique` and `new`, yet you should still verify alignment whenever casting raw byte streams into `Eigen::Map` (see Killer #4 in the interactive Bug-Hunt lab) or when interoperating with older C++14 containers using `Eigen::aligned_allocator<T>`.
 
+
+```{=html}
+<details class="study" lang="en" id="study-layout" data-lesson="layout">
+<summary><span>Worked example · 07</span> How far apart are x and y in memory?</summary>
+<div class="study-body">
+<p class="study-source">From this chapter · Column-major Matrix2Xd and MatrixX2d layouts</p>
+<div class="study-work"></div>
+<p class="study-note">Both matrices are contiguous and column-major. Each double takes 8 bytes and indexing starts at zero. Address separation alone cannot predict execution time.</p>
+<div class="study-links"><a href="#cpp-bughunt-lab">Try the chapter lab ↓</a></div>
+</div>
+</details>
+```
+
 ### 2.2 `Eigen::Map` and `Eigen::Ref`: Zero-Copy Wrappers over Sensor Buffers
 
 Never write a manual loop copying `sensor_msgs::msg::LaserScan::ranges` (`std::vector<float>`) or a contiguous NumPy buffer into a fresh `Eigen::VectorXd`. Wrap the raw memory directly:
@@ -360,6 +373,7 @@ Workload per frame: **$M = 3{,}000$ particles × $K = 360$ LiDAR beams = 1,080,0
 ```{python}
 #| label: fig-cpp-bench-latency
 #| fig-cap: "Figure 7.1: Live single-frame latency benchmark on a 3,000-particle × 360-ray (1.08M projections/frame) ESDF likelihood kernel. Left: log-scale frame-time histogram. Right: P50 vs P99 tail latency and speedup over Pure Python. Both C++17 variants are compiled live with g++ -O3 and verified under EIGEN_RUNTIME_NO_MALLOC."
+#| fig-alt: "Frame latency distribution and median and tail latency for likelihood field implementations."
 #| fig-width: 11.2
 #| fig-height: 4.7
 
@@ -704,6 +718,7 @@ Always evaluate optimization choices against an explicit **real-time frame budge
 ```{python}
 #| label: fig-realtime-budget-cache
 #| fig-cap: "Figure 7.2: Left — live single-frame P50 and max tail latency against 30 Hz (33.3 ms), 100 Hz (10 ms), and 500 Hz (2 ms) real-time frame budgets. Right — exact same 2048×2048 Eigen ColMajor matrix traversed along columns (stride 1) vs rows (stride 2048)."
+#| fig-alt: "Median and maximum latency compared with frame budgets at 30, 100 and 500 Hz."
 #| fig-width: 11.2
 #| fig-height: 4.5
 

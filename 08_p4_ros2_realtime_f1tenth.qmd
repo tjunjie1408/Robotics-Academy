@@ -117,6 +117,7 @@ Because `/scan` (10–40 Hz), `/odom` (50 Hz), and `/tf` arrive asynchronously, 
 ```{python}
 #| label: fig-tf2-and-qos
 #| fig-cap: "Figure 8.1: Left — REP-105 dual-frame continuity: discrete SLAM loop closures step the map->odom edge while odom->base_link remains perfectly smooth for local feedback control (preventing velocity command spikes seen with naive map->base_link). Right — DDS Requested-vs-Offered (RxO) QoS compatibility matrix annotated with real TurtleBot4 macfirst_floor_take_1/metadata.yaml topics."
+#| fig-alt: "Global corrections jump while local odometry stays continuous. The adjacent matrix compares DDS compatibility."
 #| fig-width: 11.4
 #| fig-height: 4.8
 
@@ -235,6 +236,19 @@ Only beams satisfying **all three guards** may trigger braking:
 
 If $\min_i \text{TTC}_i < \tau_{\text{brake}}$ (typically $0.40\text{–}0.55\text{ s}$ depending on braking deceleration $a_{\max}$ and actuator lag $t_d$), the safety node latches full brake and overrides the racing controller!
 
+
+```{=html}
+<details class="study" lang="en" id="study-ttc" data-lesson="ttc">
+<summary><span>Worked example · 08</span> Why do equally distant LiDAR returns produce different braking decisions?</summary>
+<div class="study-body">
+<p class="study-source">From this chapter · TTC geometry and the inCorridor test</p>
+<div class="study-work"></div>
+<p class="study-note">This single valid return uses the sandbox half-width of 0.28 m, its 0.12 m buffer and its strict 0.55 s threshold. The example checks a new trigger. The lab also takes a minimum across rays and latches the brake.</p>
+<div class="study-links"><a href="#f1tenth-lab">Try the chapter lab ↓</a></div>
+</div>
+</details>
+```
+
 ### 3.2 Real Closed-Loop Simulation: Red Bull Ring `Spielberg` F1 Circuit
 
 Now let's load the **actual downscaled Formula 1 Spielberg track** shipped inside `resources/repos/f1tenth_racetracks/Spielberg/` (`Spielberg_raceline.csv` — 1,692 waypoints, **338.13 m** lap length, target speeds **4.51–8.00 m/s**, peak curvature $|\kappa| = 0.448\text{ rad/m}$; `Spielberg_centerline.csv` — real **2.2 m** total track width).
@@ -254,6 +268,7 @@ and inject a realistic **`0.12 s` pure steering actuator delay** (24 integration
 ```{python}
 #| label: fig-spielberg-racing
 #| fig-cap: "Figure 8.2: Full closed-loop dynamic-bicycle + Pacejka simulation on the real downscaled F1 Spielberg circuit (338.13 m, 2.2 m track width) under 0.12 s steering lag. (a) Delay-aware trajectory colored by speed with aggressive Pure Pursuit spinout marked; (b) cross-track error vs arc length; (c) body slip angle; (d) corridor-filtered TTC emergency braking response against a sudden on-track obstacle."
+#| fig-alt: "Speed along the Spielberg track, cross-track error, body slip and braking after obstacle detection."
 #| fig-width: 11.6
 #| fig-height: 8.6
 

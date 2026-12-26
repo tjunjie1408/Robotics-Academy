@@ -12,3 +12,5 @@ cmake-build-*/
 resources/books/
 resources/repos/
 !resources/RESOURCE_INDEX.md
+
+**/*.quarto_ipynb

@@ -221,11 +221,25 @@ Notice the trade-off: **too tiny $\lambda$** invites joint blow-up near singular
 </div>
 </details>
 
+
+```{=html}
+<details class="study" lang="en" id="study-arm" data-lesson="arm">
+<summary><span>Worked example · 02</span> Why is it hard to retract a straight arm?</summary>
+<div class="study-body">
+<p class="study-source">From this chapter · DLS spectral filter, jacobian and stepIK</p>
+<div class="study-work"></div>
+<p class="study-note">The formula Jᵀ(JJᵀ)⁻¹ assumes full row rank. At exact rank loss the pseudoinverse assigns zero gain to zero singular values. This example uses a two-dimensional position error in the base frame. HW1 uses a six-dimensional body-frame error.</p>
+<div class="study-links"><a href="#lab-2r-dls-ik">Try the chapter lab ↓</a><a href="assets/lessons/arm.html">Explore the five-step arm derivation ↗</a></div>
+</div>
+</details>
+```
+
 Let us visualize 3R planar manipulability ellipsoids across the workspace alongside a singular-start IK race comparing undamped Newton–Raphson against DLS:
 
 ```{python}
 #| label: fig-manipulability-dls-ik
 #| fig-cap: "3R planar arm manipulability and singular-start IK convergence: (a) linear-velocity manipulability ellipsoids collapse into flat line segments near full extension and elbow folding (colored by condition number); (b) starting near a straight-arm singularity, undamped Newton–Raphson oscillates erratically while DLS (lambda=0.05) converges smoothly; (c) joint step norms explode under undamped NR but remain strictly bounded under DLS."
+#| fig-alt: "Planar velocity ellipses flatten near singular poses. Damping limits joint jumps in the IK example."
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.patches import Ellipse
@@ -547,6 +561,7 @@ This exact bifurcation explains why physics-informed residuals must match the op
 ```{python}
 #| label: fig-bicycle-pacejka
 #| fig-cap: "Low- vs high-speed cornering and Pacejka tire saturation: (a) Pacejka Magic Formula lateral force saturates past ~8 deg slip angle, diverging sharply from a linear tire model; (b) under identical 8 deg step steering, kinematic and dynamic bicycles match closely at 4 m/s, but at 15 m/s the dynamic model slides wide with visible heading-vs-velocity slip; (c) dynamic slip angles alpha_f, alpha_r and chassis sideslip beta during the 15 m/s corner."
+#| fig-alt: "Lateral tire force saturates as slip grows. The dynamic and kinematic cornering paths diverge at speed."
 import numpy as np
 import matplotlib.pyplot as plt
 from robotics_lab.plot_style import apply_style, PALETTE
@@ -703,6 +718,9 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
     Click or drag the target crosshair on the canvas. Link lengths are <code>l<sub>1</sub> = 1.1 m</code>, <code>l<sub>2</sub> = 0.9 m</code> (reachable annulus <code>0.2 m ≤ r ≤ 2.0 m</code>). The shaded ellipse shows the end-effector velocity manipulability ellipsoid <code>v<sup>T</sup>(JJ<sup>T</sup>)<sup>-1</sup>v ≤ 1</code>. Try the presets to inspect singular collapse!
   </div>
   <div class="lab-controls">
+    <label><input type="checkbox" id="arm-auto" checked> Auto-solve on target change</label>
+    <button type="button" class="lab-btn" id="arm-step">Step once</button>
+    <button type="button" class="lab-btn lab-btn-secondary" id="arm-batch">Run up to 20 steps</button>
     <label>Damping λ: <input type="range" id="arm-lambda" min="0.002" max="0.50" step="0.002" value="0.080"><span id="arm-lambda-val">0.080</span></label>
     <button type="button" class="lab-btn lab-btn-secondary" id="arm-preset-reg">Regular</button>
     <button type="button" class="lab-btn lab-btn-secondary" id="arm-preset-ext">Outer Singularity</button>
@@ -712,7 +730,8 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
   <div class="lab-canvas-wrap">
     <canvas id="arm-canvas" width="840" height="430" style="cursor:crosshair; touch-action:none;"></canvas>
   </div>
-  <div class="lab-metrics" id="arm-metrics"></div>
+  <div class="lab-metrics" id="arm-metrics" aria-live="polite"></div>
+  <small>For a single iteration, uncheck Auto-solve, select Regular, then Step once. Changing λ affects the next solve. The display caps the applied joint step at 0.35 rad.</small>
 </div>
 
 <script>
@@ -730,7 +749,8 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
   const R_IN = Math.abs(L1 - L2);
   let q = [0.65, -1.05];
   let target = [1.15, 0.85];
-  let lastStepNorm = 0;
+  const auto = document.getElementById("arm-auto");
+  let lastStepNorm = 0, appliedNorm = 0, iterations = 0;
   let dragging = false;
 
   const W = canvas.width, H = canvas.height;
@@ -785,11 +805,10 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
     return { l1, l2, ang };
   }
 
-  function stepIK() {
+  function stepIK(limit) {
     const lam = parseFloat(lamInput.value);
     const lam2 = lam * lam;
-    let stepNorm = 0;
-    for (let it = 0; it < 20; it++) {
+    for (let it = 0; it < limit; it++) {
       const p = fk(q);
       const ex = target[0] - p.x2;
       const ey = target[1] - p.y2;
@@ -806,14 +825,21 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
       let dq1 = J[0][1] * wx + J[1][1] * wy;
       // Soft safety clamp solely for visual canvas readability on extreme clicks
       const nrm = Math.hypot(dq0, dq1);
-      stepNorm = nrm;
+      lastStepNorm = nrm;
       if (nrm > 0.35) {
         dq0 *= 0.35 / nrm;
         dq1 *= 0.35 / nrm;
       }
+      appliedNorm = Math.hypot(dq0, dq1);
+      iterations++;
       q = [q[0] + dq0, q[1] + dq1];
     }
-    lastStepNorm = stepNorm;
+    draw();
+  }
+
+  function targetChanged() {
+    lastStepNorm = appliedNorm = iterations = 0;
+    stepIK(auto.checked ? 20 : 0);
   }
 
   function wrapDeg(rad) {
@@ -824,7 +850,6 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
 
   function draw() {
     lamVal.textContent = parseFloat(lamInput.value).toFixed(3);
-    stepIK();
 
     const theme = getTheme();
     ctx.clearRect(0, 0, W, H);
@@ -954,7 +979,9 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
       `<span>σ = [<strong>${sig1.toFixed(2)}</strong>, <strong>${sig2.toFixed(2)}</strong>]</span>`,
       `<span>κ(J): <strong style="color:${nearSing ? theme.ellWarn : theme.text}">${kappaTxt}</strong></span>`,
       `<span>μ₁ = σ₁σ₂: <strong>${mu1.toFixed(3)}</strong></span>`,
-      `<span>Last ||Δq||: <strong>${lastStepNorm.toFixed(4)} rad</strong></span>`
+      `<span>Last raw ||Δq||: <strong>${lastStepNorm.toFixed(4)} rad</strong></span>`,
+      `<span>Applied: <strong>${appliedNorm.toFixed(4)} rad</strong></span>`,
+      `<span>Steps: <strong id="arm-count">${iterations}</strong></span>`
     ].join("");
   }
 
@@ -964,7 +991,7 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
     const sy = (ev.clientY - rect.top) * (canvas.height / rect.height);
     const w = toWorld(sx, sy);
     target = [Math.max(-3.6, Math.min(3.6, w.x)), Math.max(-2.1, Math.min(2.6, w.y))];
-    draw();
+    targetChanged();
   }
 
   canvas.addEventListener("pointerdown", (ev) => {
@@ -979,21 +1006,23 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
   canvas.addEventListener("pointerup", () => { dragging = false; });
   canvas.addEventListener("pointercancel", () => { dragging = false; });
 
+  document.getElementById("arm-step").addEventListener("click", () => stepIK(1));
+  document.getElementById("arm-batch").addEventListener("click", () => stepIK(20));
   lamInput.addEventListener("input", draw);
   document.getElementById("arm-preset-reg").addEventListener("click", () => {
-    q = [0.65, -1.05]; target = [1.15, 0.85]; draw();
+    q = [0.65, -1.05]; target = [1.15, 0.85]; targetChanged();
   });
   document.getElementById("arm-preset-ext").addEventListener("click", () => {
-    q = [0.25, 0.08]; target = [1.995, 0.0]; draw();
+    q = [0.25, 0.08]; target = [1.995, 0.0]; targetChanged();
   });
   document.getElementById("arm-preset-unreach").addEventListener("click", () => {
-    target = [2.65, 0.95]; draw();
+    target = [2.65, 0.95]; targetChanged();
   });
   document.getElementById("arm-preset-fold").addEventListener("click", () => {
-    q = [0.3, 2.95]; target = [0.21, 0.0]; draw();
+    q = [0.3, 2.95]; target = [0.21, 0.0]; targetChanged();
   });
   document.getElementById("arm-reset-btn").addEventListener("click", () => {
-    lamInput.value = "0.080"; q = [0.65, -1.05]; target = [1.15, 0.85]; draw();
+    lamInput.value = "0.080"; q = [0.65, -1.05]; target = [1.15, 0.85]; targetChanged();
   });
 
   const observer = new MutationObserver(draw);
@@ -1002,7 +1031,7 @@ Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. 
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
   }
 
-  draw();
+  targetChanged();
 })();
 </script>
 ```

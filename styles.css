@@ -444,3 +444,99 @@ figure svg,
   max-width: 100%;
   height: auto;
 }
+
+/* Optional worked examples use the same palette as the chapter labs. */
+.study {
+  margin: 1.25rem 0;
+  border: 1px solid var(--surface-card-border);
+  border-radius: 10px;
+  color: var(--text-main);
+  background: var(--surface-card);
+  font-size: .94rem;
+  line-height: 1.7;
+  scroll-margin-top: 8rem;
+}
+.study summary { cursor: pointer; font-weight: 650; padding: .9rem 1rem; }
+.study summary span { color: var(--brand-color); margin-right: .6rem; }
+.study-body { padding: 0 1rem 1rem; }
+.study .study-source, .study .study-note, .study-definition {
+  font-size: .85rem;
+  color: var(--text-muted);
+  margin-bottom: .85rem;
+}
+.study-control, .study-control label, .study-steps, .study-symbols, .study-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+.study-control label { flex: 1 1 12rem; margin: 0; }
+.study-control input { flex: 1; min-width: 6rem; height: 1.8rem; }
+.study-control output { min-width: 3em; text-align: center; font-weight: bold; }
+.study button {
+  font: inherit;
+  font-size: .83rem;
+  background: var(--surface-canvas);
+  color: var(--text-main);
+  border: 1px solid var(--surface-card-border);
+  padding: .35rem .65rem;
+  border-radius: 6px;
+  min-height: 38px;
+}
+.study button[aria-pressed=true], .study button:hover {
+  border-color: var(--brand-color);
+  color: var(--brand-color);
+  background: var(--brand-soft);
+}
+.study button[aria-pressed=true] { font-weight: 700; }
+.study :focus-visible { outline: 2px solid var(--brand-color); outline-offset: 2px; }
+.study-chart { margin: 1rem 0; font-variant-numeric: tabular-nums; }
+.study-row {
+  display: grid;
+  grid-template-columns: 8em minmax(1rem,1fr) 7em;
+  align-items: center;
+  gap: .5rem;
+  font-size: .83rem;
+  padding: .25rem 0;
+}
+.study-row b { text-align: right; }
+.study-track { background: var(--surface-card-border); position: relative; height: 9px; border-radius: 3px; }
+.study-track.signed::after {
+  content: ""; position: absolute; left: 50%; top: -4px; bottom: -4px;
+  border-left: 1px solid var(--text-main);
+}
+.study-track i { position: absolute; height: 100%; background: var(--brand-color); border-radius: 3px; }
+.study-memory { display: flex; overflow: auto; gap: 3px; font: .8rem monospace; }
+.study-memory > * { padding: .45rem .3rem; background: var(--surface-canvas); }
+.study-memory strong { background: var(--brand-soft); color: var(--brand-color); border-bottom: 2px solid; }
+.study-formula { background: var(--surface-canvas); margin: .8rem 0; border-radius: 6px; overflow: auto; }
+.study-formula .katex-display { width: max-content; min-width: 100%; padding: 0 .75rem; }
+.study-symbols { font-size: .87rem; }
+.study-definition { margin-top: .5rem; }
+.study-note { border-left: 3px solid var(--brand-color); padding-left: .7rem; }
+.study-links { justify-content: space-between; font-size: .85rem; }
+.lab-zoom { display: none; }
+main, main section, .robotics-quiz, .opt-label, .lab-controls label { min-width: 0; }
+main :not(pre) > code, main .lab-metrics, .robotics-quiz { overflow-wrap: anywhere; }
+main .math.display > .katex-display, .study-table { overflow-x: auto; max-width: 100%; }
+.study-table { margin-bottom: 1rem; }
+.study-table table { margin-bottom: 0; }
+.lab-controls label { flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .study-table table { min-width: 32rem; }
+  .study-body, .study summary, fieldset.robotics-quiz, .interactive-lab { padding: .7rem; }
+  .study-row { grid-template-columns: 1fr auto; }
+  .study-row .study-track { grid-column: 1 / -1; grid-row: 2; margin-bottom: .25rem; }
+  .study-steps button { text-align: left; flex: 1 1 100%; }
+  .lab-zoom { display: block; margin-bottom: .5rem; }
+  .lab-canvas-wrap.enlarged { padding-bottom: 1.6rem; }
+  .lab-canvas-wrap.enlarged canvas { width: auto; max-width: none; }
+  .lab-canvas-wrap:focus-visible { outline: 2px solid var(--brand-color); }
+  main .math.inline { display: inline-block; vertical-align: middle; max-width: 100%; overflow-x: auto; }
+  main .cell-output-display, main .cell-output-stdout, main pre { max-width: 100%; overflow-x: auto; }
+  .quiz-score-bar progress { max-width: 100%; }
+  .lab-controls { padding: .5rem; gap: .65rem; }
+}
+main :not(pre) > code:not(.sourceCode) { white-space: normal; overflow-wrap: anywhere; }
+main pre > code { white-space: pre; }
+main .task-list label, fieldset.robotics-quiz legend { max-width: 100%; }

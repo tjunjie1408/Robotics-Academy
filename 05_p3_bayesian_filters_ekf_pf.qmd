@@ -114,6 +114,19 @@ $$
 
 > **Numerical invariant (Joseph form)**: Textbooks often simplify covariance update to $\mathbf{P}_t = (\mathbf{I}-\mathbf{K}_t\mathbf{C}_t)\bar{\mathbf{P}}_t$. Under floating-point cancellation, that subtraction can lose symmetry or positive-definiteness and crash downstream Cholesky factorizations. **Production code always uses the symmetric positive-definite Joseph form shown above** (a sum of two PSD quadratic forms) and solves linear systems with `solve(S, C @ P)` rather than explicit matrix inversion `inv(S)`.
 
+
+```{=html}
+<details class="study" lang="en" id="study-kf" data-lesson="kf">
+<summary><span>Worked example · 05</span> Which way does the estimate move as sensor noise increases?</summary>
+<div class="study-body">
+<p class="study-source">From this chapter · Linear Kalman gain and Joseph covariance update</p>
+<div class="study-work"></div>
+<p class="study-note">This example uses one scalar linear observation. For positive semidefinite input covariances the Joseph form guarantees a positive semidefinite result in exact arithmetic. Strict positivity needs further assumptions. The particle lab represents belief differently.</p>
+<div class="study-links"><a href="#lab-mcl-corridor">Try the chapter lab ↓</a></div>
+</div>
+</details>
+```
+
 ### 2.2 Why Naive Standard EKF Breaks on Curved Pose Manifolds
 
 Real robots have nonlinear dynamics $\mathbf{x}_t = f(\mathbf{x}_{t-1}, \mathbf{u}_t, \mathbf{w}_t)$ and nonlinear sensors $\mathbf{z}_t = h(\mathbf{x}_t) + \mathbf{v}_t$. A standard EKF linearizes about the current mean using Jacobians $\mathbf{F}_t = \frac{\partial f}{\partial \mathbf{x}}$ and $\mathbf{H}_t = \frac{\partial h}{\partial \mathbf{x}}$. On `SE(2)` or `SE(3)`, applying Euclidean EKF addition directly to Euler angles or quaternions causes three structural failures:
@@ -217,6 +230,7 @@ Below we reproduce the signature thought experiment from Barfoot Ch. 2 & Ch. 8. 
 ```{python}
 #| label: fig-barfoot-banana
 #| fig-cap: "Barfoot's classic Banana Distribution (5,000 noisy odometry Monte Carlo rollouts): comparing a straight-axis Cartesian Gaussian ellipse against SE(2) exponential-map Gaussian contours"
+#| fig-alt: "Curved pose samples after noisy motion compared with Cartesian and tangent-space Gaussian models."
 #| fig-width: 11.2
 #| fig-height: 4.8
 
@@ -444,6 +458,7 @@ We simulate a 2D robot tracking 4 range-bearing landmarks across 25 Monte Carlo 
 ```{python}
 #| label: fig-ekf-consistency
 #| fig-cap: "EKF consistency diagnostics (25 MC trials, d=3, m=2): comparing overconfident (0.08×Q), well-tuned (1.0×Q), and underconfident (8.0×Q) tuning via covariance ellipses, ANEES time series, and truth-free NIS density"
+#| fig-alt: "NEES and NIS curves against consistency bounds under three process noise settings."
 #| fig-width: 11.8
 #| fig-height: 4.35
 
@@ -728,6 +743,7 @@ Now we load the real `macfirst_floor_take_1` bag (1,849 `/odom` messages, 716 `/
 ```{python}
 #| label: fig-real-bag-mcl
 #| fig-cap: "Real TurtleBot4 bag (macfirst_floor_take_1) localized on Olin MAC 1st Floor (mac_1st_floor_final.pgm) using ESDF MCL across 4 epochs: broad prior collapses to centimeter-level wall alignment while open-loop /odom drifts through walls"
+#| fig-alt: "Four stages of particle localization on the first-floor occupancy map using TurtleBot4 ranges."
 #| fig-width: 11.4
 #| fig-height: 8.4
 
