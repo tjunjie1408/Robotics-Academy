@@ -1,0 +1,61 @@
+project:
+  type: book
+  output-dir: _book
+  resources:
+    - assets/katex/**
+    - homework/**
+
+book:
+  title: "Robotics Academy: From SciML & Systems Programming to Core Robotics"
+  subtitle: "A strict P1 -> P2 -> P3 -> P4 visual textbook built on open courses, real ROS 2 bags, C++17/Eigen3, and automated assessments"
+  author: "Robotics Academy (Built on Lynch & Park / Solà / CMU 16-745 / Barfoot / PRBonn / F1TENTH)"
+  date: "2026-12-26"
+  chapters:
+    - index.qmd
+    - part: "P1 · Rigid-Body Geometry, Lie Groups & Multibody Dynamics"
+      chapters:
+        - 01_p1_rigid_body_lie_groups.qmd
+        - 02_p1_kinematics_and_dynamics.qmd
+    - part: "P2 · Feedback Control, Trajectory Optimization & Contact Simulation"
+      chapters:
+        - 03_p2_integrators_feedback_lqr.qmd
+        - 04_p2_trajopt_mpc_contact.qmd
+    - part: "P3 · Probabilistic State Estimation, Scan Registration & Factor-Graph SLAM"
+      chapters:
+        - 05_p3_bayesian_filters_ekf_pf.qmd
+        - 06_p3_lidar_icp_factor_graphs.qmd
+    - part: "P4 · Modern C++17 / Eigen3 & Real-Time ROS 2 Closed-Loop Racing"
+      chapters:
+        - 07_p4_modern_cpp_eigen.qmd
+        - 08_p4_ros2_realtime_f1tenth.qmd
+    - part: "Assessments & Advanced Roadmap"
+      chapters:
+        - 09_homework_and_quizzes.qmd
+        - 10_frozen_vault_roadmap.qmd
+
+format:
+  html:
+    theme:
+      light: cosmo
+      dark: darkly
+    lang: en
+    toc: true
+    toc-depth: 3
+    toc-title: "On this page"
+    number-sections: true
+    code-fold: true
+    code-summary: "Show simulation & visualization source"
+    code-tools: true
+    fig-format: svg
+    fig-align: center
+    html-math-method:
+      method: katex
+      url: "assets/katex/"
+    css: styles.css
+    include-in-header: assets/katex_head.html
+    include-after-body: quiz_engine.js
+
+execute:
+  freeze: false
+  warning: false
+  echo: true

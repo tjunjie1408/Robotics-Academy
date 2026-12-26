@@ -1,0 +1,1138 @@
+# Numerical Integrator Stability, Real-Robot Delay Identification, and Discrete LQR {#sec-p2-integrators-lqr}
+
+In Stage P1, we parameterized rigid-body poses and multibody dynamics on Lie groups ($SO(3)/SE(3)$), arriving at continuous-time equations of motion $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, \mathbf{u})$. Stage P2 shifts from *describing* motion to *controlling and simulating* it reliably. Making a physical robot behave predictably requires crossing three distinct numerical, empirical, and control-theoretic thresholds:
+
+1. **The numerical threshold**: How do we integrate $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, \mathbf{u})$ with a fixed discrete time step $\Delta t$ without artificially pumping energy into the system (numerical blow-up) or draining energy out of it (spurious damping)?
+2. **The hardware threshold**: Why does a controller that looks crisp in simulation feel sluggish, under-actuated, and prone to violent left-right "weaving" oscillation the moment it deploys onto a real TurtleBot4? Rather than guessing, we load the real Clearpath TurtleBot4 ROS 2 `.db3` bags stored locally, identify the actuator dead-time $t_d$, lag $\tau$, effective gain $K$, and slew-rate limit $\alpha_{\max}$, and validate open-loop multi-step rollout predictions on an unseen held-out trajectory.
+3. **The optimal control threshold**: How do we graduate from single-loop frequency-domain phase margin (PM) tuning to multivariable discrete-time **LQR** via the Riccati recursion (DARE), while extending proportional-derivative attitude feedback directly onto the unit-quaternion hypersphere $S^3$ without suffering 340-degree **unwinding** spins?
+
+> **Local Reference Reading (CMU 16-745 *Optimal Control & RL*, Spring 2025)**: This chapter aligns with `resources/repos/cmu_16_745_notebooks/Lecture 2/integrators.ipynb` (explicit, implicit, and symplectic integrators), `Lecture 7/lqr-shooting.ipynb`, `Lecture 8/lqr-riccati.ipynb`, `Lecture 8/lqr-qp.ipynb`, `Lecture 9/lqr-dp.ipynb` (LQR dynamic programming and Riccati recursions), `Lecture 15/wahba.ipynb` (attitude error geometry), `Lecture 21/lqg.ipynb`, and `resources/repos/cmu_16_745_hw/HW1_S25`–`HW2_S25`.
+
+::: {.bridge-note}
+**Mapping from `ApexPINN` and `RustForge-RL` to Feedback Control**
+
+- In **`ApexPINN`**, you routinely invoked Diffrax's adaptive 5(4)-order Runge-Kutta solver `Tsit5` with `jump_ts` to handle piecewise forcing discontinuities. Inside an embedded robot control loop, MPC rollouts, or state estimators, the compute budget is bounded in **microseconds**: adaptive step-size rejection is unacceptable. You need deterministic fixed-step integrators (**Explicit Euler, Backward Euler, Symplectic Euler, and RK4**) and exact intuition for their stability regions on the complex plane.
+- In **`ApexPINN`'s `S1` synthetic identifiability experiments**, you observed firsthand how weak excitation and parameter coupling induce non-identifiability ridges and out-of-distribution (OOD) extrapolation collapse. In Section 2 below, fitting real TurtleBot4 `macfirst_floor_take_1` data and rolling forward open-loop on unseen `take_2` reproduces *both* phenomena in physical hardware: a flat identifiability valley between $(t_d, \tau, \alpha_{\max})$ and a dramatic **differential-drive wheel-speed budget OOD mismatch** when the test run executes a pure spin-in-place!
+- In **`RustForge-RL`**, deterministic fixed-capacity ring buffers keep the hot simulation loop allocation-free. The **delay-compensated state predictor** introduced in Section 3 and implemented in HW2 is literally a fixed-length queue `u_history` of already-issued commands rolled forward with `rk4_step` every control tick.
+:::
+
+---
+
+## 1. Numerical Integrator Stability and Geometric Structure
+
+### 1.1 The Dahlquist Test Equation and Complex-Plane Stability Regions
+
+Consider the linearized scalar test ODE (Dahlquist test equation):
+
+$$\dot{x} = \lambda x, \qquad \lambda \in \mathbb{C}, \qquad x(t_0) = x_0$$
+
+Its eigenvalues encode the qualitative physics:
+
+- $\operatorname{Re}(\lambda) < 0$ represents a **dissipative, asymptotically stable** mode (e.g., a damped spring-damper or a first-order velocity servo loop).
+- $\operatorname{Re}(\lambda) = 0$ with $\lambda = \pm i\omega$ represents a **conservative Hamiltonian** mode (e.g., an undamped pendulum, orbital mechanics, or an ideal LC resonator) whose total mechanical energy is strictly invariant.
+
+Applying a one-step linear integration scheme with fixed step size $\Delta t > 0$ yields $x_{k+1} = R(z)\,x_k$, where $z = \lambda \Delta t \in \mathbb{C}$ is the dimensionless step-eigenvalue product. The **Region of Absolute Stability** is:
+
+$$\mathcal{S} = \{ z \in \mathbb{C} \mid |R(z)| \le 1 \}$$
+
+| Integrator | Update Rule for $\dot{x} = f(x)$ | Stability Function $R(z)$ | Modulus on Imaginary Axis $z = i\omega\Delta t$ | Long-Horizon Energy Behavior |
+| :--- | :--- | :--- | :--- | :--- |
+| **Explicit Euler** | $x_{k+1} = x_k + \Delta t\,f(x_k)$ | $1 + z$ | $\sqrt{1 + (\omega\Delta t)^2} > 1$ (**always unstable**) | Exponential energy injection; blows up |
+| **Backward Euler** | $x_{k+1} = x_k + \Delta t\,f(x_{k+1})$ | $\dfrac{1}{1 - z}$ | $\dfrac{1}{\sqrt{1 + (\omega\Delta t)^2}} < 1$ (A-stable) | Artificial numerical damping; decays to zero |
+| **Implicit Midpoint** | $x_{k+1} = x_k + \Delta t\,f\!\left(\frac{x_k+x_{k+1}}{2}\right)$ | $\dfrac{1 + z/2}{1 - z/2}$ | $\equiv 1$ (norm-preserving & symplectic) | Exact conservation of quadratic invariants |
+| **Symplectic Euler** | $v_{k+1} = v_k + \Delta t\,a(q_k)$;<br>$q_{k+1} = q_k + \Delta t\,v_{k+1}$ | 2D map with $\det(\mathbf{M}) \equiv 1$ | $|\mu_{1,2}| = 1$ for $0 < \omega\Delta t < 2$ | Preserves phase-space area; bounded oscillation |
+| **Classic RK4** | Four-stage weighted slope average | $1 + z + \frac{z^2}{2} + \frac{z^3}{6} + \frac{z^4}{24}$ | $< 1$ until $\omega\Delta t \approx 2.828$ | Extremely accurate; ultra-slow $O(\nu^6)$ decay |
+
+<details class="derivation-details">
+<summary>Expand full derivation: Why Symplectic Euler preserves phase-space area and bounds energy</summary>
+<div class="derivation-body">
+
+Take an undamped harmonic oscillator with position $q$, velocity $v$, natural frequency $\omega$, continuous dynamics $\dot{q} = v$, $\dot{v} = -\omega^2 q$, and mechanical energy (Hamiltonian) $H(q, v) = \frac{1}{2}v^2 + \frac{1}{2}\omega^2 q^2$.
+
+**1. Explicit (Forward) Euler**
+
+$$\begin{bmatrix} q_{k+1} \\ v_{k+1} \end{bmatrix} = \underbrace{\begin{bmatrix} 1 & \Delta t \\ -\omega^2 \Delta t & 1 \end{bmatrix}}_{\mathbf{M}_{\mathrm{EE}}} \begin{bmatrix} q_k \\ v_k \end{bmatrix}$$
+
+Its Jacobian determinant is strictly greater than unity:
+
+$$\det(\mathbf{M}_{\mathrm{EE}}) = 1 + \omega^2\Delta t^2 > 1$$
+
+Every single step expands phase-space area by $(1 + \omega^2\Delta t^2)$, inflating the mechanical energy geometrically: $H_{k+1} = (1 + \omega^2\Delta t^2) H_k$. Shrinking $\Delta t$ slows the blow-up rate, yet for *any* nonzero $\Delta t > 0$, long-horizon trajectories diverge unconditionally.
+
+**2. Backward (Implicit) Euler**
+
+$$\begin{bmatrix} 1 & -\Delta t \\ \omega^2 \Delta t & 1 \end{bmatrix} \begin{bmatrix} q_{k+1} \\ v_{k+1} \end{bmatrix} = \begin{bmatrix} q_k \\ v_k \end{bmatrix} \implies \det(\mathbf{M}_{\mathrm{BE}}) = \frac{1}{1 + \omega^2\Delta t^2} < 1$$
+
+Phase-space area contracts every step by $(1 + \omega^2\Delta t^2)^{-1}$. Even for a strictly frictionless pendulum, Backward Euler steadily steals energy and collapses the system to the origin. That A-stable damping is desirable for stiff dissipative PDEs and robotic contact stabilization, but physically wrong for conservative simulation.
+
+**3. Semi-Implicit (Symplectic) Euler**
+
+Update velocity first, then immediately advance position using the *updated* velocity:
+
+$$\begin{aligned} v_{k+1} &= v_k - \omega^2 \Delta t\, q_k \\ q_{k+1} &= q_k + \Delta t\, v_{k+1} = (1 - \omega^2\Delta t^2)\,q_k + \Delta t\,v_k \end{aligned}$$
+
+In matrix form:
+
+$$\mathbf{M}_{\mathrm{SE}} = \begin{bmatrix} 1 - \omega^2\Delta t^2 & \Delta t \\ -\omega^2\Delta t & 1 \end{bmatrix} \implies \det(\mathbf{M}_{\mathrm{SE}}) = (1 - \omega^2\Delta t^2) + \omega^2\Delta t^2 \equiv 1$$
+
+More generally, for any separable Hamiltonian $H(q, p) = T(p) + V(q)$, the discrete flow Jacobian $\mathbf{J}$ satisfies the symplectic condition:
+
+$$\mathbf{J}^\top \begin{bmatrix} \mathbf{0} & \mathbf{I} \\ -\mathbf{I} & \mathbf{0} \end{bmatrix} \mathbf{J} = \begin{bmatrix} \mathbf{0} & \mathbf{I} \\ -\mathbf{I} & \mathbf{0} \end{bmatrix}$$
+
+Its characteristic polynomial is $\mu^2 - \operatorname{tr}(\mathbf{M}_{\mathrm{SE}})\mu + 1 = 0$ with $\operatorname{tr}(\mathbf{M}_{\mathrm{SE}}) = 2 - \omega^2\Delta t^2$. Whenever $|\operatorname{tr}(\mathbf{M}_{\mathrm{SE}})| < 2$, i.e.,
+
+$$0 < \omega\Delta t < 2$$
+
+the eigenvalues form a complex conjugate pair lying **exactly on the unit circle** ($|\mu_{1,2}| = 1$). By Backward Error Analysis, Symplectic Euler exactly preserves a nearby **shadow Hamiltonian**:
+
+$$\tilde{H}(q, v) = \frac{1}{2}v^2 + \frac{1}{2}\omega^2 q^2 - \frac{\omega^2\Delta t}{2}\,q v$$
+
+Consequently, the true energy $H(q_k, v_k)$ never drifts secularly; it only oscillates within an $O(\Delta t)$ band around $H(q_0, v_0)$. That geometric property explains why MuJoCo, Bullet, and Drake prefer semi-implicit/variational integrators over naive Explicit Euler.
+
+**4. Why Classic RK4 (and `Tsit5`) Are Nearly Conservative Yet Non-Symplectic**
+
+Evaluating $R_{\mathrm{RK4}}(i\nu)$ along the imaginary axis ($\nu = \omega\Delta t \in \mathbb{R}$) yields:
+
+$$R_{\mathrm{RK4}}(i\nu) = \left(1 - \frac{\nu^2}{2} + \frac{\nu^4}{24}\right) + i\left(\nu - \frac{\nu^3}{6}\right)$$
+
+$$|R_{\mathrm{RK4}}(i\nu)|^2 = 1 - \frac{\nu^6}{72} + \frac{\nu^8}{576}$$
+
+Notice the leading $-\nu^6 / 72$ term: RK4 stays inside the unit circle for $\nu < 2\sqrt{2} \approx 2.8284$, and its energy dissipation scales as **sixth order** in $\omega\Delta t$. For short- and medium-horizon rollouts (seconds to minutes), RK4 and `ApexPINN`'s `Tsit5` achieve extraordinary accuracy. Only over tens of thousands of unforced cycles or non-smooth contact loops does strict symplecticity or implicit stability dominate.
+
+</div>
+</details>
+
+### 1.2 Experiment 1: 1000-Step Undamped Pendulum and Stability Regions
+
+Let us integrate the nonlinear undamped pendulum $\ddot{\theta} = -(g/l)\sin\theta$ ($g/l = 9.81\text{ s}^{-2}$, initial angle $\theta_0 = 1.2\text{ rad}$, $\dot{\theta}_0 = 0$, fixed step $\Delta t = 0.04\text{ s}$, $N = 1000$ steps $= 40\text{ s}$) with all four schemes and inspect the phase portrait, relative energy drift, and complex stability regions $|R(z)| \le 1$.
+
+```{python}
+#| label: fig-integrators-stability
+#| fig-cap: "Comparison of four fixed-step integrators on an undamped nonlinear pendulum over 1000 steps (40 s, dt = 0.04 s): (a) phase-space trajectories versus the true constant-energy contour; (b) relative mechanical energy drift (symlog scale) exposing Explicit Euler blow-up, Backward Euler artificial damping, bounded Symplectic Euler oscillation, and near-exact RK4 conservation; (c) complex-plane absolute stability regions |R(λdt)| ≤ 1."
+import numpy as np
+import matplotlib.pyplot as plt
+
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=10.0)
+
+G_OVER_L = 9.81
+DT = 0.04
+N_STEPS = 1000
+TH0, OM0 = 1.2, 0.0
+
+
+def pend_energy(th, om):
+    return 0.5 * om**2 + G_OVER_L * (1.0 - np.cos(th))
+
+
+def pend_rhs(x):
+    return np.array([x[1], -G_OVER_L * np.sin(x[0])], dtype=float)
+
+
+def step_explicit_euler(x, dt):
+    return x + dt * pend_rhs(x)
+
+
+def step_backward_euler(x, dt):
+    # Newton solve for x_next - dt * f(x_next) - x = 0
+    xn = x.copy()
+    for _ in range(8):
+        g = xn - dt * pend_rhs(xn) - x
+        J = np.array([
+            [1.0, -dt],
+            [dt * G_OVER_L * np.cos(xn[0]), 1.0],
+        ])
+        dx = np.linalg.solve(J, g)
+        xn -= dx
+        if np.linalg.norm(dx) < 1e-12:
+            break
+    return xn
+
+
+def step_symplectic_euler(x, dt):
+    th, om = x
+    om_next = om - dt * G_OVER_L * np.sin(th)
+    th_next = th + dt * om_next
+    return np.array([th_next, om_next], dtype=float)
+
+
+def step_rk4(x, dt):
+    k1 = pend_rhs(x)
+    k2 = pend_rhs(x + 0.5 * dt * k1)
+    k3 = pend_rhs(x + 0.5 * dt * k2)
+    k4 = pend_rhs(x + dt * k3)
+    return x + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+
+
+methods = [
+    ("Explicit Euler", step_explicit_euler, PALETTE["red"], "--"),
+    ("Backward Euler", step_backward_euler, PALETTE["orange"], "-."),
+    ("Symplectic Euler", step_symplectic_euler, PALETTE["teal"], "-"),
+    ("Classic RK4", step_rk4, PALETTE["blue"], "-"),
+]
+
+t_arr = np.arange(N_STEPS + 1) * DT
+e0 = pend_energy(TH0, OM0)
+results = {}
+
+for name, stepper, color, ls in methods:
+    X = np.zeros((N_STEPS + 1, 2))
+    X[0] = [TH0, OM0]
+    for k in range(N_STEPS):
+        X[k + 1] = stepper(X[k], DT)
+        if np.hypot(X[k + 1, 0], X[k + 1, 1]) > 30.0:
+            X[k + 1:, :] = np.nan
+            break
+    E = pend_energy(X[:, 0], X[:, 1])
+    results[name] = (X, (E - e0) / e0 * 100.0, color, ls)
+
+# High-resolution reference contour using fine-step RK4
+X_ref = np.zeros((400, 2))
+X_ref[0] = [TH0, OM0]
+for k in range(len(X_ref) - 1):
+    xr = X_ref[k].copy()
+    for _ in range(10):
+        xr = step_rk4(xr, 0.002)
+    X_ref[k + 1] = xr
+
+fig, axes = plt.subplots(1, 3, figsize=(14.4, 4.45), gridspec_kw={"width_ratios": [1.05, 1.15, 1.0]})
+
+# Panel (a): Phase portrait
+ax = axes[0]
+ax.plot(X_ref[:, 0], X_ref[:, 1], color=PALETTE["dark"], lw=2.3, alpha=0.30, label="True Contour")
+for name, (X, _, color, ls) in results.items():
+    lw = 1.6 if name != "Classic RK4" else 1.4
+    ax.plot(X[:350, 0], X[:350, 1], color=color, ls=ls, lw=lw, label=name, alpha=0.92)
+ax.set_xlim(-2.6, 2.6)
+ax.set_ylim(-5.5, 5.5)
+ax.set_xlabel(r"Angle $\theta$ (rad)")
+ax.set_ylabel(r"Angular Velocity $\dot{\theta}$ (rad/s)")
+ax.set_title("(a) Phase Portrait (First 14 s)")
+ax.legend(fontsize=7.8, loc="lower left")
+
+# Panel (b): Energy drift over 1000 steps
+ax = axes[1]
+for name, (_, edrift, color, ls) in results.items():
+    ax.plot(t_arr, edrift, color=color, ls=ls, lw=1.7, label=name)
+ax.axhline(0.0, color=PALETTE["slate"], lw=0.8, ls=":")
+ax.set_yscale("symlog", linthresh=5.0)
+ax.set_xlabel("Simulation Time $t$ (s)")
+ax.set_ylabel(r"Relative Energy Drift $(E - E_0)/E_0$ (%)")
+ax.set_title("(b) 1000-Step Energy Drift (symlog)")
+ax.set_ylim(-120, 4500)
+ax.legend(fontsize=7.8, loc="upper left")
+
+ax_in = ax.inset_axes([0.46, 0.14, 0.50, 0.36])
+for name in ("Symplectic Euler", "Classic RK4"):
+    _, edrift, color, ls = results[name]
+    ax_in.plot(t_arr, edrift, color=color, ls=ls, lw=1.2)
+ax_in.axhline(0.0, color=PALETTE["slate"], lw=0.6, ls=":")
+ax_in.set_title("Zoom: Symplectic vs RK4", fontsize=7.6, pad=3)
+ax_in.set_ylim(-6.5, 2.0)
+ax_in.set_xlim(0, 40)
+ax_in.tick_params(labelsize=6.8)
+ax_in.grid(alpha=0.5)
+
+# Panel (c): Complex plane stability regions
+ax = axes[2]
+re = np.linspace(-3.6, 1.4, 320)
+im = np.linspace(-3.4, 3.4, 320)
+RE, IM = np.meshgrid(re, im)
+Z = RE + 1j * IM
+
+R_ee = np.abs(1.0 + Z)
+R_rk4 = np.abs(1.0 + Z + Z**2 / 2.0 + Z**3 / 6.0 + Z**4 / 24.0)
+
+ax.contourf(RE, IM, R_rk4, levels=[0.0, 1.0], colors=[PALETTE["blue"]], alpha=0.14)
+ax.contour(RE, IM, R_rk4, levels=[1.0], colors=[PALETTE["blue"]], linewidths=2.0)
+ax.contourf(RE, IM, R_ee, levels=[0.0, 1.0], colors=[PALETTE["red"]], alpha=0.18)
+ax.contour(RE, IM, R_ee, levels=[1.0], colors=[PALETTE["red"]], linewidths=1.8, linestyles="--")
+ax.axvline(0.0, color=PALETTE["dark"], lw=1.0)
+ax.axhline(0.0, color=PALETTE["dark"], lw=0.9, ls=":")
+wn_dt = np.sqrt(G_OVER_L) * DT
+ax.scatter([0.0, 0.0], [wn_dt, -wn_dt], color=PALETTE["teal"], s=56, zorder=6,
+           edgecolors="white", linewidths=1.0, label=r"Pendulum $\pm i\omega_n\Delta t$")
+ax.plot([0.0, 0.0], [-2.0, 2.0], color=PALETTE["teal"], lw=4.2, alpha=0.45,
+        label="Symplectic Imag. Segment")
+ax.annotate("Explicit Euler\n(misses imag. axis!)", xy=(-1.75, 0.65), xytext=(-3.5, 2.15),
+            fontsize=7.3, color=PALETTE["red"],
+            arrowprops=dict(arrowstyle="->", color=PALETTE["red"], lw=1.0))
+ax.annotate("RK4 Region\n(±2.83i on imag. axis)", xy=(-0.55, 2.65), xytext=(-3.5, 2.9),
+            fontsize=7.3, color=PALETTE["blue"])
+ax.text(0.16, -2.95, "Backward Euler:\nexterior of |z-1|=1\n(all Re(z) <= 0)",
+        fontsize=6.9, color=PALETTE["orange"])
+ax.set_aspect("equal")
+ax.set_xlim(-3.6, 1.4)
+ax.set_ylim(-3.4, 3.4)
+ax.set_xlabel(r"$\mathrm{Re}(\lambda \Delta t)$")
+ax.set_ylabel(r"$\mathrm{Im}(\lambda \Delta t)$")
+ax.set_title(r"(c) Absolute Stability $|R(z)| \leq 1$")
+ax.legend(fontsize=7.1, loc="lower left")
+
+plt.tight_layout()
+plt.show()
+
+rk4_drift = float(np.nanmax(np.abs(results["Classic RK4"][1])))
+se_drift = float(np.nanmax(np.abs(results["Symplectic Euler"][1])))
+be_final = float(results["Backward Euler"][1][-1])
+ee_blow = int(np.argmax(np.isnan(results["Explicit Euler"][1])))
+print(f"Explicit Euler overflow (|x|>30) at step {ee_blow} (t = {ee_blow * DT:.2f} s)")
+print(f"Backward Euler final energy loss (step 1000): {be_final:.2f}%")
+print(f"Symplectic Euler max |ΔE/E0| (1000 steps): {se_drift:.3f}% (bounded oscillation)")
+print(f"Classic RK4 max |ΔE/E0| (1000 steps): {rk4_drift:.5f}%")
+```
+
+Look closely at the stability-region geometry in Panel (c): the imaginary axis passes *strictly outside* the Explicit Euler disk $|1 + z| \le 1$ everywhere except the origin. In **HW2**, your first deliverable is implementing `rk4_step` and passing a 500-step pendulum energy conservation test below $10^{-4}$.
+
+---
+
+## 2. Real TurtleBot4 System Identification (SysID) Case Study
+
+In a clean textbook simulator, sending `w_cmd = 1.0 rad/s` yields `w_odom = 1.0 rad/s` on the very next millisecond. On real hardware, physics, firmware, and middleware intervene. Below we load two authentic **Clearpath TurtleBot4** ROS 2 sqlite3 bags recorded on the Olin College first floor (`resources/repos/robot_localization/bags/`):
+
+- **Training split `macfirst_floor_take_1`**: `92.9 s`, `599` `/cmd_vel` commands, `1849` `/odom` telemetry samples.
+- **Unseen held-out test split `macfirst_floor_take_2`**: `46.2 s`, `192` `/cmd_vel` commands, `920` `/odom` telemetry samples (**never touched during fitting**).
+
+### 2.1 Causal Grey-Box Actuator Model
+
+Inspecting step transitions in `take_1` reveals three unmistakable physical signatures:
+1. **Pure transport dead-time $t_d$**: For roughly $0.15\text{ s}$ after `/cmd_vel` flips from $0$ to $\pm 1.0\text{ rad/s}$, `/odom` yaw rate does not budge at all (ROS 2 DDS transport jitter + Create3 microcontroller buffering + internal loop quantization).
+2. **First-order lag $\tau$ and slew-rate limit $\alpha_{\max}$**: Once motion starts, yaw rate ramps up with bounded angular acceleration and smooth exponential settling.
+3. **Effective steady-state gain $K < 1$**: Even during sustained turning commands at `w_cmd = ±1.0 rad/s`, `w_odom` peaks around `±0.57–0.61 rad/s` rather than `±1.0 rad/s`.
+
+We therefore formulate a **strictly causal** discrete-time grey-box model (zero-order hold on *past* commands only — zero peeking into the future):
+
+$$\dot{\omega}(t) = \operatorname{clip}\!\left(\frac{K\,\omega_{\mathrm{cmd}}(t - t_d) - \omega(t)}{\tau},\; -\alpha_{\max},\; +\alpha_{\max}\right)$$
+
+Integrated forward from $\omega(0) = 0$ at fixed simulation step $\Delta t_{\mathrm{sim}}$:
+
+$$\omega_{k+1} = \omega_k + \Delta t_{\mathrm{sim}}\,\operatorname{clip}\!\left(\frac{K\,u_{\mathrm{del}}[k] - \omega_k}{\tau},\; -\alpha_{\max},\; +\alpha_{\max}\right)$$
+
+::: {.bridge-note}
+**Optimization Pitfall: Why Joint Finite-Difference `least_squares` Freezes $t_d$**
+
+Passing $t_d$ directly into `scipy.optimize.least_squares` alongside $(K, \tau, \alpha_{\max})$ fails silently! Because `np.searchsorted(t_cmd, t - t_d)` is piecewise-constant with respect to perturbations smaller than the command/grid spacing, finite-difference Jacobians evaluate to $\partial r / \partial t_d \equiv 0$, trapping $t_d$ at its initial guess.
+
+The clean numerical pattern is **outer profile search over $t_d$** (evaluating a physical grid of candidate dead-times) with **inner bounded `least_squares` over the continuous parameters $(K, \tau, \alpha_{\max})$**. As an extra scientific bonus, plotting the resulting profile RMSE curve exposes the identifiability valley directly — echoing `ApexPINN`'s `S1` parameter-ridge diagnostics!
+:::
+
+### 2.2 Experiment 2: Fitting `take_1`, Unseen Open-Loop Rollout on `take_2`, and Bode Phase Margin Erosion
+
+```{python}
+#| label: fig-turtlebot4-sysid-bode
+#| fig-cap: "Real Clearpath TurtleBot4 ROS 2 bag system identification and loop-shaping diagnostics: (a) take_1 step-response fit revealing pure dead-time and attenuated yaw-rate peak; (b) open-loop multi-step rollout on unseen take_2 uncovering an out-of-distribution (OOD) spin-in-place saturation regime; (c) profile RMSE curve across candidate dead-times t_d; (d) Bode phase plot using the actual fitted t_d, illustrating how raising K_p pushes crossover frequency ω_c until phase margin collapses to zero."
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.optimize import least_squares
+
+from robotics_lab.bag_loader import (
+    load_cmd_and_odom,
+    DEFAULT_BAG_TAKE1,
+    DEFAULT_BAG_TAKE2,
+)
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=9.8)
+
+d1 = load_cmd_and_odom(DEFAULT_BAG_TAKE1)
+d2 = load_cmd_and_odom(DEFAULT_BAG_TAKE2)
+
+
+def zoh_eval(t_query, t_cmd, u_cmd):
+    """Causal zero-order-hold lookup; strictly returns 0 before first command."""
+    idx = np.searchsorted(t_cmd, t_query, side="right") - 1
+    out = np.zeros_like(t_query, dtype=float)
+    valid = idx >= 0
+    if np.any(valid):
+        out[valid] = u_cmd[idx[valid]]
+    return out
+
+
+def rollout_yaw_model(K, tau, t_d, alpha_max, data, dt_sim=0.015):
+    """Open-loop causal rollout from w(0)=0 using only delayed /cmd_vel."""
+    t_grid = np.arange(0.0, data.t_odom[-1] + dt_sim, dt_sim)
+    u_del = zoh_eval(t_grid - t_d, data.t_cmd, data.w_cmd)
+    w = np.zeros_like(t_grid)
+    inv_tau = 1.0 / max(tau, 1e-3)
+    for i in range(len(t_grid) - 1):
+        dw = (K * u_del[i] - w[i]) * inv_tau
+        if dw > alpha_max:
+            dw = alpha_max
+        elif dw < -alpha_max:
+            dw = -alpha_max
+        w[i + 1] = w[i] + dt_sim * dw
+    return np.interp(data.t_odom, t_grid, w)
+
+
+# Coarse-to-fine profile search over pure dead-time t_d
+td_coarse = np.arange(0.06, 0.271, 0.02)
+profile_td, profile_rmse, profile_params = [], [], []
+for td in td_coarse:
+    sol = least_squares(
+        lambda p: rollout_yaw_model(p[0], p[1], td, p[2], d1) - d1.w_odom,
+        x0=[0.52, 0.07, 6.0],
+        bounds=([0.1, 0.015, 0.5], [2.0, 1.0, 25.0]),
+        ftol=1e-5, xtol=1e-5, max_nfev=80,
+    )
+    profile_td.append(td)
+    profile_rmse.append(float(np.sqrt(np.mean(sol.fun**2))))
+    profile_params.append(sol.x)
+
+td_c_best = profile_td[int(np.argmin(profile_rmse))]
+td_fine = np.arange(max(0.04, td_c_best - 0.03), min(0.30, td_c_best + 0.031), 0.01)
+for td in td_fine:
+    if any(abs(td - t0) < 1e-4 for t0 in profile_td):
+        continue
+    sol = least_squares(
+        lambda p: rollout_yaw_model(p[0], p[1], td, p[2], d1) - d1.w_odom,
+        x0=[0.51, 0.055, 5.0],
+        bounds=([0.1, 0.015, 0.5], [2.0, 1.0, 25.0]),
+        ftol=1e-5, xtol=1e-5, max_nfev=100,
+    )
+    profile_td.append(td)
+    profile_rmse.append(float(np.sqrt(np.mean(sol.fun**2))))
+    profile_params.append(sol.x)
+
+order = np.argsort(profile_td)
+profile_td = np.array(profile_td)[order]
+profile_rmse = np.array(profile_rmse)[order]
+profile_params = np.array(profile_params)[order]
+
+best_idx = int(np.argmin(profile_rmse))
+TD_FIT = float(profile_td[best_idx])
+K_FIT, TAU_FIT, ALPHA_FIT = map(float, profile_params[best_idx])
+
+w_pred1 = rollout_yaw_model(K_FIT, TAU_FIT, TD_FIT, ALPHA_FIT, d1, dt_sim=0.01)
+w_pred2 = rollout_yaw_model(K_FIT, TAU_FIT, TD_FIT, ALPHA_FIT, d2, dt_sim=0.01)
+
+naive1 = zoh_eval(d1.t_odom, d1.t_cmd, d1.w_cmd)
+naive2 = zoh_eval(d2.t_odom, d2.t_cmd, d2.w_cmd)
+
+rmse1_fit = float(np.sqrt(np.mean((w_pred1 - d1.w_odom)**2)))
+rmse1_naive = float(np.sqrt(np.mean((naive1 - d1.w_odom)**2)))
+rmse2_fit = float(np.sqrt(np.mean((w_pred2 - d2.w_odom)**2)))
+rmse2_naive = float(np.sqrt(np.mean((naive2 - d2.w_odom)**2)))
+
+# Separate held-out take_2 into in-distribution driving (v_cmd > 0.1) vs OOD spin-in-place/stop
+v_del2 = zoh_eval(d2.t_odom - TD_FIT, d2.t_cmd, d2.v_cmd)
+m_id2 = v_del2 > 0.1
+rmse2_id = float(np.sqrt(np.mean((w_pred2[m_id2] - d2.w_odom[m_id2])**2)))
+rmse2_ood = float(np.sqrt(np.mean((w_pred2[~m_id2] - d2.w_odom[~m_id2])**2)))
+
+# Bode analysis for heading-control open-loop L(s) = Kp * K * exp(-s*t_d) / (s * (tau*s + 1))
+freqs = np.logspace(-1, 1.3, 400)
+jw = 1j * freqs
+L_base = (K_FIT / (jw * (TAU_FIT * jw + 1.0))) * np.exp(-jw * TD_FIT)
+phase_base_deg = np.unwrap(np.angle(L_base)) * 180.0 / np.pi
+phase_nodelay_deg = np.unwrap(np.angle(K_FIT / (jw * (TAU_FIT * jw + 1.0)))) * 180.0 / np.pi
+
+fig, axes = plt.subplots(2, 2, figsize=(13.8, 8.7))
+
+# Panel (a): take_1 zoom
+ax = axes[0, 0]
+m1 = (d1.t_odom >= 15.0) & (d1.t_odom <= 23.5)
+ax.step(d1.t_odom[m1], naive1[m1], where="post", color=PALETTE["gray"], ls="--", lw=1.4, label="/cmd_vel (w_cmd)")
+ax.plot(d1.t_odom[m1], d1.w_odom[m1], color=PALETTE["dark"], lw=1.8, alpha=0.85, label="Measured /odom (w_odom)")
+ax.plot(d1.t_odom[m1], w_pred1[m1], color=PALETTE["blue"], lw=1.9, label="Identified Model")
+ax.set_xlabel("Time $t$ (s)")
+ax.set_ylabel("Yaw Rate (rad/s)")
+ax.set_title(f"(a) Training Split take_1 Fit (RMSE: {rmse1_naive:.3f} → {rmse1_fit:.3f} rad/s)")
+ax.legend(fontsize=8.0, loc="lower left")
+
+# Panel (b): Held-out take_2 rollout
+ax = axes[0, 1]
+m2 = (d2.t_odom >= 10.0) & (d2.t_odom <= 28.0)
+ax.axvspan(14.09, 16.05, color=PALETTE["orange"], alpha=0.14, label="OOD: Spin-in-Place (v_cmd=0)")
+ax.step(d2.t_odom[m2], naive2[m2], where="post", color=PALETTE["gray"], ls="--", lw=1.3, label="/cmd_vel")
+ax.plot(d2.t_odom[m2], d2.w_odom[m2], color=PALETTE["dark"], lw=1.8, alpha=0.85, label="Measured /odom")
+ax.plot(d2.t_odom[m2], w_pred2[m2], color=PALETTE["teal"], lw=1.9, label="Open-Loop Rollout")
+ax.annotate("Full wheel budget freed:\npeaks at -1.03 rad/s!", xy=(15.1, -1.0), xytext=(17.2, -0.96),
+            fontsize=7.8, color=PALETTE["orange"], fontweight="bold",
+            arrowprops=dict(arrowstyle="->", color=PALETTE["orange"], lw=1.2))
+ax.set_xlabel("Time $t$ (s)")
+ax.set_ylabel("Yaw Rate (rad/s)")
+ax.set_title(f"(b) Unseen take_2 Rollout (All {rmse2_fit:.3f} | In-Dist {rmse2_id:.3f})")
+ax.legend(fontsize=7.8, loc="upper right")
+
+# Panel (c): Profile RMSE vs t_d
+ax = axes[1, 0]
+ax.plot(profile_td * 1000.0, profile_rmse, marker="o", ms=4.8, color=PALETTE["purple"], lw=1.9)
+ax.axvline(TD_FIT * 1000.0, color=PALETTE["red"], ls="--", lw=1.4,
+           label=f"Optimal Dead-Time $t_d$ = {TD_FIT:.2f} s ({TD_FIT*1000:.0f} ms)")
+ax.set_xlabel("Candidate Dead-Time $t_d$ (ms)")
+ax.set_ylabel("take_1 Residual RMSE (rad/s)")
+ax.set_title("(c) Outer Profile Search Over Dead-Time $t_d$")
+ax.text(0.50, 0.70,
+        f"Fitted Params (take_1):\n"
+        f"  t_d   = {TD_FIT:.3f} s\n"
+        f"  tau   = {TAU_FIT:.3f} s\n"
+        f"  K     = {K_FIT:.3f}\n"
+        f"  alpha = {ALPHA_FIT:.2f} rad/s^2",
+        transform=ax.transAxes, fontsize=8.4,
+        bbox=dict(boxstyle="round,pad=0.4", facecolor="#f8fafc", edgecolor="#cbd5e1"))
+ax.legend(fontsize=8.2, loc="upper left")
+
+# Panel (d): Bode Phase Margin erosion
+ax = axes[1, 1]
+ax.semilogx(freqs, phase_nodelay_deg, color=PALETTE["teal"], ls="--", lw=1.8, label="Ideal Delay-Free Loop (t_d = 0)")
+ax.semilogx(freqs, phase_base_deg, color=PALETTE["red"], lw=2.2, label=f"With Fitted Delay (t_d = {TD_FIT:.2f} s)")
+ax.axhline(-180.0, color=PALETTE["dark"], ls=":", lw=1.2, label="Instability Limit (-180°)")
+
+for kp, col, lbl in [(2.0, PALETTE["blue"], "Gentle"), (6.0, PALETTE["gold"], "Tight"), (13.0, PALETTE["purple"], "Unstable")]:
+    mag = kp * np.abs(L_base)
+    idx_c = int(np.argmin(np.abs(mag - 1.0)))
+    wc = freqs[idx_c]
+    pm = 180.0 + phase_base_deg[idx_c]
+    ax.scatter([wc], [phase_base_deg[idx_c]], color=col, s=62, zorder=6, edgecolors="white")
+    y_off = 18 if kp == 2.0 else (-28 if kp == 6.0 else -34)
+    ax.annotate(f"Kp={kp:.0f} ({lbl})\nωc={wc:.1f} rad/s\nPM={pm:+.0f}°",
+                xy=(wc, phase_base_deg[idx_c]), xytext=(wc * 0.72, phase_base_deg[idx_c] + y_off),
+                fontsize=7.3, color=col, fontweight="bold",
+                arrowprops=dict(arrowstyle="->", color=col, lw=1.0))
+
+ax.set_xlabel(r"Angular Frequency $\omega$ (rad/s)")
+ax.set_ylabel("Open-Loop Phase (deg)")
+ax.set_ylim(-290, -80)
+ax.set_title(r"(d) Bode Phase: Pure Delay $e^{-j\omega t_d}$ Erodes Phase Margin")
+ax.legend(fontsize=7.8, loc="lower left")
+
+plt.tight_layout()
+plt.show()
+
+print("=== TurtleBot4 SysID Summary ===")
+print(f"Best Fit: t_d={TD_FIT:.3f} s, tau={TAU_FIT:.3f} s, K={K_FIT:.4f}, alpha_max={ALPHA_FIT:.2f} rad/s^2")
+print(f"take_1 (train): naive RMSE={rmse1_naive:.4f} rad/s -> model RMSE={rmse1_fit:.4f} rad/s")
+print(f"take_2 (test) : naive RMSE={rmse2_naive:.4f} rad/s -> model RMSE={rmse2_fit:.4f} rad/s")
+print(f"take_2 split  : in-dist (v_cmd>0.1) RMSE={rmse2_id:.4f} rad/s | OOD (spin/stop) RMSE={rmse2_ood:.4f} rad/s")
+```
+
+::: {.callout-warning}
+### Real-Hardware Discovery: Differential-Drive Wheel-Speed Budget Saturation (OOD Regime Shift)
+
+Examine the shaded orange interval around $t = 14.1\text{–}16.0\text{ s}$ in Panel (b)!
+Throughout `take_1`, every moving command held `v_cmd = 0.5 m/s`. Under the Create3 differential-drive wheel speed limiter ($v_{L/R} = v \mp \frac{b}{2}\omega$), linear velocity consumed most of the wheel speed budget, clipping sustained yaw rate to $|\omega_{\mathrm{odom}}| \approx 0.57\text{–}0.61\text{ rad/s}$ — hence the single-channel fitted gain $K \approx 0.50$.
+
+In the unseen test bag `take_2`, the operator suddenly commanded a **pure spin-in-place** (`v_cmd = 0.0, w_cmd = -1.0 rad/s`). With linear velocity zeroed out, the full wheel budget became available and measured yaw rate jumped to **`-1.03 rad/s`**! Always split validation residuals by operating regime: a scalar gain identified in one regime never extrapolates safely across coupled actuator saturation limits.
+:::
+
+---
+
+## 3. Frequency-Domain Loop Shaping and Phase Margin Erosion by Pure Delay
+
+Why does a seemingly tiny $t_d = 0.15\text{ s}$ dead-time turn PID tuning into a headache? Evaluate the Laplace transfer function of a pure transport delay $D(s) = e^{-s t_d}$ on the imaginary axis $s = j\omega$:
+
+$$D(j\omega) = e^{-j\omega t_d} = \cos(\omega t_d) - j\sin(\omega t_d)$$
+
+$$|D(j\omega)| \equiv 1, \qquad \angle D(j\omega) = -\omega t_d \;\text{(rad)} = -\frac{180^\circ}{\pi}\,\omega t_d$$
+
+Pure dead-time is far more treacherous than a first-order lag $\frac{1}{\tau s + 1}$:
+
+- A first-order lag adds phase lag, *but* attenuates high-frequency gain at $-20\text{ dB/dec}$, helping suppress oscillations.
+- **Pure delay leaves the magnitude completely untouched ($|D(j\omega)| \equiv 1$)** while draining phase **linearly and without bound** as frequency $\omega$ rises.
+
+For a heading proportional feedback loop $L(s) = K_p \cdot \frac{K}{s(\tau s + 1)} e^{-s t_d}$, let $\omega_c$ denote the gain crossover frequency where $|L(j\omega_c)| = 1$. The closed-loop **Phase Margin (PM)** is:
+
+$$\mathrm{PM} = 180^\circ + \angle L(j\omega_c) = 90^\circ - \arctan(\omega_c \tau) - \frac{180^\circ}{\pi}\,\omega_c t_d$$
+
+Cranking up $K_p$ to make the robot snap into turns faster pushes $\omega_c$ upward, multiplying $-\omega_c t_d$ until $\mathrm{PM} \le 0^\circ$ — triggering negative damping and violent left-right "weaving" limit cycles. Plugging in the actual TurtleBot4 parameters ($t_d \approx 0.15\text{ s}$, $\tau \approx 0.05\text{ s}$), preserving a standard $45^\circ$ phase margin caps the achievable bandwidth at roughly:
+
+$$\omega_c \lesssim \frac{\pi / 4}{t_d + \tau} \approx 3.8\text{ rad/s} \quad (f_c \approx 0.6\text{ Hz})$$
+
+Only two principled remedies break through this ceiling: (1) cut transport and execution latency directly (Stage P4: zero-allocation C++17 + deterministic ROS 2 QoS), or (2) deploy **model-based forward state prediction** (Smith predictor / delayed-queue MPC), demonstrated live below and scaled to full nonlinear MPC in Chapter 04.
+
+### 3.1 Interactive Sandbox: Delayed Wall-Following PD Controller
+
+Drag **`Delay t_d`** toward `0.22 s` or push **`Kp`** above `3.5` to watch phase-margin erosion destabilize the robot into aggressive wall-to-wall weaving. Then check **Enable forward-prediction delay compensation** to roll the state forward across the pending command queue and restore smooth damping immediately.
+
+```{=html}
+<div class="interactive-lab" id="lab-delayed-wall">
+  <div class="interactive-lab-title">
+    <span>Interactive Lab 03 · Delayed Wall-Following PD Controller (Phase Margin Erosion)</span>
+    <span style="font-size:0.78rem;font-weight:500;color:var(--text-muted);">Zero-CDN HTML5 Canvas</span>
+  </div>
+  <div class="interactive-lab-desc">
+    A unicycle robot cruises at $v = 1.2\text{ m/s}$ tracking the dashed centerline $y = 0$. Increasing pure actuator delay $t_d$ or proportional gain $K_p$ erodes phase margin and triggers weaving oscillation. Enabling forward-prediction compensation rolls the state across the pending command buffer to recover damping.
+  </div>
+  <div class="lab-controls">
+    <label>Delay $t_d$: <input type="range" id="dw-td" min="0" max="0.35" step="0.01" value="0.18"><span id="dw-td-val">0.18 s</span></label>
+    <label>$K_p$: <input type="range" id="dw-kp" min="0.5" max="6.0" step="0.1" value="2.8"><span id="dw-kp-val">2.8</span></label>
+    <label>$K_d$: <input type="range" id="dw-kd" min="0.2" max="4.0" step="0.1" value="1.6"><span id="dw-kd-val">1.6</span></label>
+    <label><input type="checkbox" id="dw-comp"> Enable forward-prediction delay compensation</label>
+    <button type="button" id="dw-kick" class="lab-btn-secondary">Lateral Disturbance</button>
+    <button type="button" id="dw-reset">Reset</button>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="dw-canvas" width="840" height="300"></canvas>
+  </div>
+  <div class="lab-metrics" id="dw-metrics">
+    <span>Lateral Error |e_y|: <strong id="dw-err">0.000 m</strong></span>
+    <span>Peak Overshoot max|e_y|: <strong id="dw-max">0.000 m</strong></span>
+    <span>Estimated PM: <strong id="dw-pm">--</strong></span>
+    <span>Regime: <strong id="dw-status">Running</strong></span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById("dw-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const tdEl = document.getElementById("dw-td");
+  const kpEl = document.getElementById("dw-kp");
+  const kdEl = document.getElementById("dw-kd");
+  const compEl = document.getElementById("dw-comp");
+  const kickBtn = document.getElementById("dw-kick");
+  const resetBtn = document.getElementById("dw-reset");
+
+  const tdVal = document.getElementById("dw-td-val");
+  const kpVal = document.getElementById("dw-kp-val");
+  const kdVal = document.getElementById("dw-kd-val");
+  const errEl = document.getElementById("dw-err");
+  const maxEl = document.getElementById("dw-max");
+  const pmEl = document.getElementById("dw-pm");
+  const statusEl = document.getElementById("dw-status");
+
+  const DT = 0.01;
+  const V = 1.2;
+  const W_MAX = 3.2;
+  const TAU_ACT = 0.05;
+
+  let state = { y: 0.45, psi: 0.0, w: 0.0, t: 0.0 };
+  let cmdQueue = [];
+  let trail = [];
+  let maxErr = 0.45;
+  let scrollX = 0.0;
+  let theme = {};
+
+  function readTheme() {
+    const dark = document.body.classList.contains("quarto-dark") ||
+      (!document.body.classList.contains("quarto-light") &&
+       window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    theme = dark ? {
+      bg: "#0f172a", grid: "#1e293b", wall: "#475569", ref: "#64748b",
+      text: "#e2e8f0", muted: "#94a3b8", car: "#60a5fa",
+      pathOk: "#2dd4bf", pathBad: "#f87171", warn: "#fbbf24"
+    } : {
+      bg: "#ffffff", grid: "#f1f5f9", wall: "#334155", ref: "#94a3b8",
+      text: "#0f172a", muted: "#475569", car: "#2563eb",
+      pathOk: "#0d9488", pathBad: "#dc2626", warn: "#d97706"
+    };
+  }
+
+  function resetSim() {
+    state = { y: 0.50, psi: 0.0, w: 0.0, t: 0.0 };
+    cmdQueue = new Array(Math.round(parseFloat(tdEl.value) / DT)).fill(0.0);
+    trail = [];
+    maxErr = Math.abs(state.y);
+    scrollX = 0.0;
+  }
+
+  function syncLabels() {
+    tdVal.textContent = `${parseFloat(tdEl.value).toFixed(2)} s`;
+    kpVal.textContent = parseFloat(kpEl.value).toFixed(1);
+    kdVal.textContent = parseFloat(kdEl.value).toFixed(1);
+  }
+
+  function estimatePhaseMargin(kp, kd, td, compensated) {
+    const effTd = compensated ? 0.01 : td;
+    let bestDiff = 1e9, pmDeg = 90;
+    for (let w = 0.1; w <= 25.0; w += 0.05) {
+      const magC = Math.hypot(kp, kd * w);
+      const magP = V / (w * w * Math.hypot(1.0, TAU_ACT * w));
+      const mag = magC * magP;
+      const diff = Math.abs(mag - 1.0);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        const ph = Math.atan2(kd * w, kp) - Math.PI - Math.atan(TAU_ACT * w) - w * effTd;
+        pmDeg = 180.0 + ph * 180.0 / Math.PI;
+      }
+    }
+    return pmDeg;
+  }
+
+  function stepPhysics() {
+    const td = parseFloat(tdEl.value);
+    const kp = parseFloat(kpEl.value);
+    const kd = parseFloat(kdEl.value);
+    const comp = compEl.checked;
+    const delaySteps = Math.max(0, Math.round(td / DT));
+
+    while (cmdQueue.length < delaySteps) cmdQueue.unshift(0.0);
+    while (cmdQueue.length > delaySteps) cmdQueue.shift();
+
+    let yEst = state.y;
+    let psiEst = state.psi;
+    let wEst = state.w;
+    if (comp) {
+      for (let i = 0; i < cmdQueue.length; i++) {
+        const uq = cmdQueue[i];
+        wEst += DT * (uq - wEst) / TAU_ACT;
+        yEst += DT * V * Math.sin(psiEst);
+        psiEst += DT * wEst;
+      }
+    }
+
+    let uCmd = -kp * yEst - kd * (V * Math.sin(psiEst));
+    uCmd = Math.max(-W_MAX, Math.min(W_MAX, uCmd));
+
+    let uApply = uCmd;
+    if (delaySteps > 0) {
+      cmdQueue.push(uCmd);
+      uApply = cmdQueue.shift();
+    }
+
+    state.w += DT * (uApply - state.w) / TAU_ACT;
+    state.y += DT * V * Math.sin(state.psi);
+    state.psi += DT * state.w;
+    state.t += DT;
+    scrollX += DT * V;
+
+    if (state.y > 1.22) { state.y = 1.22; state.psi = Math.min(state.psi, -0.05); state.w *= -0.3; }
+    if (state.y < -1.22) { state.y = -1.22; state.psi = Math.max(state.psi, 0.05); state.w *= -0.3; }
+
+    maxErr = Math.max(maxErr * 0.999, Math.abs(state.y));
+    trail.push({ x: scrollX, y: state.y });
+    if (trail.length > 520) trail.shift();
+  }
+
+  function render() {
+    const W = canvas.width, H = canvas.height;
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const pxPerM = 110;
+    const midY = H / 2;
+    const carScreenX = W * 0.72;
+
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 1;
+    const xStart = Math.floor((scrollX - carScreenX / pxPerM) * 2) / 2;
+    for (let gx = xStart; gx < scrollX + 4.0; gx += 0.5) {
+      const sx = carScreenX + (gx - scrollX) * pxPerM;
+      ctx.beginPath(); ctx.moveTo(sx, 22); ctx.lineTo(sx, H - 22); ctx.stroke();
+    }
+
+    const wallOffset = 1.22 * pxPerM;
+    ctx.fillStyle = theme.wall;
+    ctx.fillRect(0, midY - wallOffset - 12, W, 12);
+    ctx.fillRect(0, midY + wallOffset, W, 12);
+
+    ctx.strokeStyle = theme.ref;
+    ctx.setLineDash([8, 6]);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(W, midY); ctx.stroke();
+    ctx.setLineDash([]);
+
+    const pm = estimatePhaseMargin(parseFloat(kpEl.value), parseFloat(kdEl.value), parseFloat(tdEl.value), compEl.checked);
+    ctx.strokeStyle = pm > 18 ? theme.pathOk : (pm > 0 ? theme.warn : theme.pathBad);
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    trail.forEach((pt, idx) => {
+      const sx = carScreenX + (pt.x - scrollX) * pxPerM;
+      const sy = midY - pt.y * pxPerM;
+      if (idx === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+    ctx.stroke();
+
+    const syCar = midY - state.y * pxPerM;
+    ctx.save();
+    ctx.translate(carScreenX, syCar);
+    ctx.rotate(-state.psi);
+    ctx.fillStyle = theme.car;
+    ctx.beginPath();
+    ctx.roundRect(-18, -11, 36, 22, 6);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.moveTo(14, 0); ctx.lineTo(4, -6); ctx.lineTo(4, 6); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = theme.muted;
+    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText("Upper Wall (+1.22 m)", 12, midY - wallOffset + 18);
+    ctx.fillText("Target Path (y = 0.00 m)", 12, midY - 6);
+    ctx.fillText(compEl.checked ? "Mode: Forward Predictor ON" : "Mode: Uncompensated", W - 210, 38);
+
+    errEl.textContent = `${Math.abs(state.y).toFixed(3)} m`;
+    maxEl.textContent = `${maxErr.toFixed(3)} m`;
+    pmEl.textContent = `${pm.toFixed(1)}°`;
+    if (pm <= 0) {
+      statusEl.textContent = "Unstable / Weaving Oscillation";
+      statusEl.style.color = theme.pathBad;
+    } else if (pm < 25) {
+      statusEl.textContent = "Underdamped Margin";
+      statusEl.style.color = theme.warn;
+    } else {
+      statusEl.textContent = "Well-Damped & Stable";
+      statusEl.style.color = theme.pathOk;
+    }
+  }
+
+  function loop() {
+    for (let s = 0; s < 2; s++) stepPhysics();
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  [tdEl, kpEl, kdEl].forEach(el => el.addEventListener("input", syncLabels));
+  compEl.addEventListener("change", () => { maxErr = Math.abs(state.y); });
+  kickBtn.addEventListener("click", () => {
+    const dir = state.y >= 0 ? -1 : 1;
+    state.psi += 0.38 * dir;
+    state.y += 0.25 * dir;
+  });
+  resetBtn.addEventListener("click", resetSim);
+
+  const obs = new MutationObserver(readTheme);
+  obs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
+  readTheme();
+  syncLabels();
+  resetSim();
+  loop();
+})();
+</script>
+```
+
+---
+
+## 4. State-Space Controllability, Discrete LQR, and Quaternion Feedback
+
+Single-loop PID excels on decoupled axes, whereas mobile manipulators, cart-poles, quadrupeds, and quadrotors are **strongly coupled MIMO plants**. State-space **LQR (Linear Quadratic Regulator)** resolves coupling automatically via a convex dynamic-programming recursion.
+
+### 4.1 Discrete Linear Dynamics and the Controllability Matrix
+
+Linearize and discretize the system around an operating equilibrium:
+
+$$\mathbf{x}_{k+1} = \mathbf{A}\mathbf{x}_k + \mathbf{B}\mathbf{u}_k, \qquad \mathbf{x}_k \in \mathbb{R}^n,\; \mathbf{u}_k \in \mathbb{R}^m$$
+
+Before optimizing, verify whether inputs can drive the state anywhere in $\mathbb{R}^n$ within $n$ steps by forming the **controllability matrix**:
+
+$$\mathcal{C} = \begin{bmatrix} \mathbf{B} & \mathbf{A}\mathbf{B} & \mathbf{A}^2\mathbf{B} & \cdots & \mathbf{A}^{n-1}\mathbf{B} \end{bmatrix} \in \mathbb{R}^{n \times nm}$$
+
+**Kalman Rank Condition**: $(\mathbf{A}, \mathbf{B})$ is completely controllable iff $\operatorname{rank}(\mathcal{C}) = n$. In numerical practice, always inspect the **smallest singular value** $\sigma_{\min}(\mathcal{C})$ and condition number rather than trusting a binary rank flag: a nearly uncontrollable mode demands colossal actuator effort to regulate.
+
+### 4.2 Infinite-Horizon Discrete LQR and the Riccati Recursion (DARE)
+
+With symmetric cost weights $\mathbf{Q} = \mathbf{Q}^\top \succeq 0$ and $\mathbf{R} = \mathbf{R}^\top \succ 0$, infinite-horizon discrete LQR solves:
+
+$$\min_{\{\mathbf{u}_k\}} \sum_{k=0}^{\infty} \left(\mathbf{x}_k^\top \mathbf{Q} \mathbf{x}_k + \mathbf{u}_k^\top \mathbf{R} \mathbf{u}_k\right) \quad \text{s.t.} \quad \mathbf{x}_{k+1} = \mathbf{A}\mathbf{x}_k + \mathbf{B}\mathbf{u}_k$$
+
+<details class="derivation-details">
+<summary>Expand full derivation: Bellman Dynamic Programming to Discrete Riccati Recursion (DARE)</summary>
+<div class="derivation-body">
+
+Postulate a quadratic optimal cost-to-go $V_k(\mathbf{x}) = \mathbf{x}^\top \mathbf{P}_k \mathbf{x}$ with $\mathbf{P}_k = \mathbf{P}_k^\top \succeq 0$. Starting from terminal cost $\mathbf{P}_N = \mathbf{Q}_f$, Bellman's principle of optimality reads:
+
+$$V_k(\mathbf{x}_k) = \min_{\mathbf{u}_k} \Big\{ \mathbf{x}_k^\top \mathbf{Q} \mathbf{x}_k + \mathbf{u}_k^\top \mathbf{R} \mathbf{u}_k + (\mathbf{A}\mathbf{x}_k + \mathbf{B}\mathbf{u}_k)^\top \mathbf{P}_{k+1} (\mathbf{A}\mathbf{x}_k + \mathbf{B}\mathbf{u}_k) \Big\}$$
+
+Because $\mathbf{R} + \mathbf{B}^\top \mathbf{P}_{k+1} \mathbf{B} \succ 0$ is strictly positive definite, setting the gradient with respect to $\mathbf{u}_k$ to zero gives the unique global minimizer:
+
+$$2\mathbf{R}\mathbf{u}_k + 2\mathbf{B}^\top \mathbf{P}_{k+1}(\mathbf{A}\mathbf{x}_k + \mathbf{B}\mathbf{u}_k) = \mathbf{0}$$
+
+$$\mathbf{u}_k^* = -\mathbf{K}_k \mathbf{x}_k, \qquad \mathbf{K}_k = \left(\mathbf{R} + \mathbf{B}^\top \mathbf{P}_{k+1} \mathbf{B}\right)^{-1} \mathbf{B}^\top \mathbf{P}_{k+1} \mathbf{A}$$
+
+Substituting $\mathbf{u}_k^*$ back into Bellman's equation yields the **Discrete Riccati Recursion**:
+
+$$\mathbf{P}_k = \mathbf{Q} + \mathbf{A}^\top \mathbf{P}_{k+1} \mathbf{A} - \mathbf{A}^\top \mathbf{P}_{k+1} \mathbf{B}\left(\mathbf{R} + \mathbf{B}^\top \mathbf{P}_{k+1} \mathbf{B}\right)^{-1} \mathbf{B}^\top \mathbf{P}_{k+1} \mathbf{A}$$
+
+An algebraically equivalent, numerically cleaner update (recommended for **HW2**) is:
+
+$$\mathbf{P}_k = \mathbf{Q} + \mathbf{A}^\top \mathbf{P}_{k+1}(\mathbf{A} - \mathbf{B}\mathbf{K}_k), \qquad \mathbf{P}_k \leftarrow \tfrac{1}{2}(\mathbf{P}_k + \mathbf{P}_k^\top)$$
+
+When $(\mathbf{A}, \mathbf{B})$ is stabilizable and $(\mathbf{A}, \mathbf{Q}^{1/2})$ is detectable, iterating backward converges monotonically to the unique SPD fixed point $\mathbf{P}$ solving the **Discrete Algebraic Riccati Equation (DARE)**. The steady-state feedback law $\mathbf{u}_k = -\mathbf{K}\mathbf{x}_k$ guarantees that every closed-loop eigenvalue sits strictly inside the unit circle:
+
+$$\rho(\mathbf{A} - \mathbf{B}\mathbf{K}) = \max_i |\lambda_i(\mathbf{A} - \mathbf{B}\mathbf{K})| < 1$$
+
+Finally, remember **scale invariance**: multiplying both $\mathbf{Q}$ and $\mathbf{R}$ by $100$ leaves $\mathbf{K}$ and all closed-loop poles completely unchanged. Only the *relative ratio* between $\mathbf{Q}$ and $\mathbf{R}$ shapes the Pareto tradeoff between tracking speed and actuator effort.
+
+</div>
+</details>
+
+### 4.3 Experiment 3: Cart-Pole LQR `Q/R` Pareto Tradeoff, Eigenvalue Migration, and $S^3$ Unwinding
+
+We linearize a cart-pole around its unstable upright equilibrium ($\theta = 0$), perform exact ZOH discretization at $\Delta t = 0.02\text{ s}$ via the Van Loan matrix exponential, sweep three `Q/R` weight regimes (**Aggressive**, **Balanced**, **Energy-Saving**), and contrast naive versus sign-corrected quaternion attitude PD feedback.
+
+```{python}
+#| label: fig-discrete-lqr-pareto
+#| fig-cap: "Discrete-time LQR design and S^3 attitude feedback: (a) cart-pole stabilization from a 12.6° tilt across three Q/R weight ratios; (b) control force peaks exposing actuator saturation under aggressive weights; (c) closed-loop eigenvalues λ(A - BK) migrating inside the unit circle as R decreases; (d) quaternion double-cover unwinding bug (340° long-arc spin) versus sign(q_e,w) shortest-arc recovery."
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.linalg import solve_discrete_are, expm
+
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=9.8)
+
+# Continuous-time linearized cart-pole: x = [p, p_dot, theta, theta_dot]
+M, m, l, g = 1.0, 0.25, 0.6, 9.81
+Ac = np.array([
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, -m * g / M, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+    [0.0, 0.0, (M + m) * g / (M * l), 0.0],
+])
+Bc = np.array([[0.0], [1.0 / M], [0.0], [-1.0 / (M * l)]])
+
+# Exact ZOH discretization via Van Loan block matrix exponential
+dt = 0.02
+n, nu = Ac.shape[0], Bc.shape[1]
+M_vl = np.zeros((n + nu, n + nu))
+M_vl[:n, :n] = Ac * dt
+M_vl[:n, n:] = Bc * dt
+EM = expm(M_vl)
+Ad, Bd = EM[:n, :n], EM[:n, n:]
+
+C_mat = np.hstack([np.linalg.matrix_power(Ad, k) @ Bd for k in range(n)])
+svals = np.linalg.svd(C_mat, compute_uv=False)
+open_eigs = np.linalg.eigvals(Ad)
+
+Q = np.diag([2.0, 0.5, 40.0, 4.0])
+configs = [
+    ("Aggressive (R=0.02)", np.array([[0.02]]), PALETTE["red"], "--"),
+    ("Balanced (R=0.50)", np.array([[0.50]]), PALETTE["blue"], "-"),
+    ("Energy-Saving (R=12.0)", np.array([[12.0]]), PALETTE["teal"], "-."),
+]
+
+x0 = np.array([0.0, 0.0, 0.22, 0.0])  # ~12.6 deg tilt
+steps = 220
+t_lqr = np.arange(steps) * dt
+
+fig, axes = plt.subplots(2, 2, figsize=(13.8, 8.3))
+ax_th, ax_u, ax_eig, ax_q = axes[0, 0], axes[0, 1], axes[1, 0], axes[1, 1]
+
+ang = np.linspace(0, 2 * np.pi, 300)
+ax_eig.plot(np.cos(ang), np.sin(ang), color=PALETTE["dark"], ls="--", lw=1.2, alpha=0.6, label="Unit Circle |z| = 1")
+ax_eig.scatter(open_eigs.real, open_eigs.imag, marker="x", s=85, lw=2.2, color=PALETTE["slate"],
+               label="Open-Loop Unstable Poles", zorder=5)
+
+for name, R, col, ls in configs:
+    P = solve_discrete_are(Ad, Bd, Q, R)
+    K = np.linalg.solve(R + Bd.T @ P @ Bd, Bd.T @ P @ Ad)
+    cl_eigs = np.linalg.eigvals(Ad - Bd @ K)
+    X = np.zeros((steps, n))
+    U = np.zeros(steps)
+    X[0] = x0
+    for k in range(steps - 1):
+        u_val = float(-(K @ X[k])[0])
+        U[k] = u_val
+        X[k + 1] = Ad @ X[k] + Bd[:, 0] * u_val
+    U[-1] = float(-(K @ X[-1])[0])
+
+    ax_th.plot(t_lqr, np.degrees(X[:, 2]), color=col, ls=ls, lw=1.9, label=name)
+    ax_u.plot(t_lqr, U, color=col, ls=ls, lw=1.9, label=f"{name} (peak {np.max(np.abs(U)):.1f} N)")
+    ax_eig.scatter(cl_eigs.real, cl_eigs.imag, color=col, s=55, alpha=0.9, label=name, zorder=6)
+
+ax_th.axhline(0.0, color=PALETTE["slate"], lw=0.8, ls=":")
+ax_th.set_xlabel("Time $t$ (s)")
+ax_th.set_ylabel(r"Pole Angle $\theta$ (deg)")
+ax_th.set_title("(a) Cart-Pole LQR Step Stabilization (12.6° Initial Tilt)")
+ax_th.legend(fontsize=8.0)
+
+ax_u.axhline(10.0, color=PALETTE["orange"], lw=1.2, ls=":", label="Illustrative Actuator Limit (±10 N)")
+ax_u.axhline(-10.0, color=PALETTE["orange"], lw=1.2, ls=":")
+ax_u.set_xlabel("Time $t$ (s)")
+ax_u.set_ylabel("Cart Force $u$ (N)")
+ax_u.set_title("(b) Control Effort Tradeoff (Aggressive Hits Saturation)")
+ax_u.legend(fontsize=7.6, loc="lower right")
+
+ax_eig.set_aspect("equal")
+ax_eig.set_xlim(0.72, 1.14)
+ax_eig.set_ylim(-0.22, 0.22)
+ax_eig.set_xlabel(r"$\mathrm{Re}(\lambda)$")
+ax_eig.set_ylabel(r"$\mathrm{Im}(\lambda)$")
+ax_eig.set_title("(c) Closed-Loop Eigenvalue Migration Inside Unit Circle")
+ax_eig.legend(fontsize=7.4, loc="upper left")
+
+# Panel (d): Quaternion attitude feedback unwinding bug vs sign(q_err_w) fix
+def sim_quat_pd(fix_sign: bool):
+    half = np.radians(20.0) / 2.0
+    # Start in the negative hemisphere (-q encodes the exact same +20 deg rotation!)
+    q = -np.array([np.cos(half), 0.0, 0.0, np.sin(half)])
+    om = np.zeros(3)
+    dt_q = 0.02
+    kp_q, kd_q = 6.0, 4.0
+    angles_deg = []
+    for _ in range(180):
+        qe = q.copy()
+        if fix_sign and qe[0] < 0.0:
+            qe = -qe
+        signed_yaw = np.degrees(2.0 * np.arctan2(q[3], q[0]))
+        angles_deg.append(signed_yaw)
+        tau = -kp_q * qe[1:] - kd_q * om
+        om += dt_q * tau
+        w_norm = np.linalg.norm(om)
+        if w_norm > 1e-9:
+            dq = np.hstack([np.cos(0.5 * w_norm * dt_q), (om / w_norm) * np.sin(0.5 * w_norm * dt_q)])
+            w1, x1, y1, z1 = q
+            w2, x2, y2, z2 = dq
+            q = np.array([
+                w1*w2 - x1*x2 - y1*y2 - z1*z2,
+                w1*x2 + x1*w2 + y1*z2 - z1*y2,
+                w1*y2 - x1*z2 + y1*w2 + z1*x2,
+                w1*z2 + x1*y2 - y1*x2 + z1*w2,
+            ])
+            q /= np.linalg.norm(q)
+    return np.arange(180) * dt_q, np.array(angles_deg)
+
+tq, yaw_bad = sim_quat_pd(False)
+_, yaw_good = sim_quat_pd(True)
+yaw_bad_u = np.degrees(np.unwrap(np.radians(yaw_bad)))
+yaw_good_u = np.degrees(np.unwrap(np.radians(yaw_good)))
+yaw_bad_u = yaw_bad_u - yaw_bad_u[0] + 20.0
+yaw_good_u = yaw_good_u - yaw_good_u[0] + 20.0
+
+ax_q.plot(tq, yaw_bad_u, color=PALETTE["red"], ls="--", lw=2.0, label="No sign fix: unwinds +340°!")
+ax_q.plot(tq, yaw_good_u, color=PALETTE["teal"], lw=2.2, label=r"With $\mathrm{sign}(q_{e,w})$: shortest -20°")
+ax_q.axhline(0.0, color=PALETTE["dark"], ls=":", lw=0.9)
+ax_q.axhline(360.0, color=PALETTE["slate"], ls=":", lw=0.9, alpha=0.7)
+ax_q.set_xlabel("Time $t$ (s)")
+ax_q.set_ylabel("Cumulative Physical Yaw Angle (deg)")
+ax_q.set_title(r"(d) $S^3$ Double-Cover Unwinding Bug vs Shortest-Arc Fix")
+ax_q.legend(fontsize=8.0, loc="center right")
+
+plt.tight_layout()
+plt.show()
+
+print(f"Controllability rank: {np.linalg.matrix_rank(C_mat)}/{n}, singular values: {np.round(svals, 4)}")
+print(f"Open-loop spectral radius: {np.max(np.abs(open_eigs)):.4f} (> 1, unstable)")
+```
+
+### 4.4 $SO(3)/S^3$ Quaternion Attitude Feedback Without Unwinding
+
+Panel (d) reproduces a classic aerospace and robotics bug: a drone sits just $+20^\circ$ off target, yet executes a violent $+340^\circ$ rotation to reach the exact same physical orientation! Because $S^3$ double-covers $SO(3)$, both $q$ and $-q$ represent identical rotation matrices. Given error quaternion $q_e = q_d^{-1} \otimes q = [q_{e,w},\, \mathbf{q}_{e,v}^\top]^\top$, the unwinding-free PD attitude torque is:
+
+$$\boldsymbol{\tau} = -K_p\,\operatorname{sign}(q_{e,w})\,\mathbf{q}_{e,v} - K_d\,\boldsymbol{\omega}_e$$
+
+Whenever $q_{e,w} < 0$, multiplying by $\operatorname{sign}(q_{e,w})$ (taking $\operatorname{sign}(0) = +1$) folds the error back into the upper hemisphere so the controller always descends the shortest geodesic arc on $SO(3)$.
+
+---
+
+## 5. Chapter Summary and HW2 Mapping
+
+1. **Integrators**: Explicit Euler unconditionally pumps energy into undamped oscillatory modes; Backward Euler adds artificial damping; Symplectic Euler preserves phase-space area with bounded energy oscillations; RK4 achieves $O(\Delta t^4)$ accuracy with ultra-slow sixth-order dissipation.
+2. **Real-Robot SysID**: Outer profile search over dead-time plus inner bounded `least_squares` recovers $t_d \approx 0.15\text{ s}$, $\tau \approx 0.053\text{ s}$, $K \approx 0.50$, and $\alpha_{\max} \approx 4.48\text{ rad/s}^2$ on `take_1`, reducing unseen `take_2` rollout RMSE drastically while uncovering an OOD spin-in-place wheel-budget saturation regime.
+3. **Phase Margin Erosion**: Pure delay adds $-\omega t_d$ phase lag at unit magnitude, capping proportional control bandwidth unless latency shrinks or forward-prediction compensation is added.
+4. **Discrete LQR & $S^3$**: Riccati recursion stabilizes controllable MIMO plants inside the unit circle ($\rho(\mathbf{A}-\mathbf{B}\mathbf{K})<1$), while $\operatorname{sign}(q_{e,w})$ prevents quaternion unwinding.
+
+In **HW2** (`homework/hw2_p2_optimal_control/student_todo.py`), implement `rk4_step`, `solve_discrete_lqr`, and `delay_compensated_state_predictor` (Chapter 04 covers the fourth stub, `mppi_control_step`), then verify with `uv run pytest homework/hw2_p2_optimal_control/test_hw2.py`.
+
+---
+
+## 6. Chapter Quiz (5 Self-Grading Questions)
+
+```{=html}
+<fieldset class="robotics-quiz" data-quiz-id="ch03_q1">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "1. For an undamped harmonic oscillator $\\dot{q} = v,\\; \\dot{v} = -\\omega^2 q$ integrated with fixed step $\\Delta t$, which statement about long-horizon mechanical energy is correct?",
+  "options": [
+    "Explicit Euler expands phase-space area by $(1 + \\omega^2\\Delta t^2)$ each step so energy diverges exponentially, whereas Symplectic Euler has $\\det(\\mathbf{M}) \\equiv 1$ and bounded energy oscillations for $\\omega\\Delta t < 2$.",
+    "Explicit Euler conserves mechanical energy exactly as long as $\\Delta t < 0.01\\text{ s}$.",
+    "Backward Euler artificially injects energy into undamped systems, causing growing oscillations.",
+    "Classic RK4 is strictly symplectic and therefore preserves energy exactly over infinite horizons at any step size."
+  ],
+  "answer": 0,
+  "summary": "Explicit Euler satisfies |1 + iωΔt| > 1 everywhere on the imaginary axis; Symplectic Euler preserves phase-space area and a nearby shadow Hamiltonian.",
+  "explanations": [
+    "Correct. det(M_EE) = 1 + (ωΔt)^2 > 1 guarantees blow-up, while det(M_SE) = 1 keeps eigenvalues on the unit circle for 0 < ωΔt < 2.",
+    "Shrinking Δt only slows the exponential divergence; |1 + iωΔt| remains strictly > 1.",
+    "Backward Euler contracts phase-space area (det < 1), introducing artificial numerical damping rather than injecting energy.",
+    "RK4 is non-symplectic: |R_RK4(iν)|^2 = 1 - ν^6/72 + ν^8/576 slowly dissipates energy and turns unstable past ν ≈ 2.83."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch03_q2">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "2. In the TurtleBot4 yaw-rate SysID pipeline, why do we sweep pure dead-time $t_d$ in an outer grid search instead of passing $t_d$ directly into finite-difference `scipy.optimize.least_squares`?",
+  "options": [
+    "`least_squares` cannot optimize more than three scalar parameters at once.",
+    "Discrete command lookup via `searchsorted(t - t_d)` is piecewise-constant for perturbations smaller than the grid/sample spacing, producing zero finite-difference derivatives that freeze $t_d$ at its initial guess.",
+    "Pure dead-time $t_d$ is always negative and violates default SciPy bounds.",
+    "The gain $K$ and time constant $\\tau$ must be fixed to $1$ before $t_d$ can be estimated."
+  ],
+  "answer": 1,
+  "summary": "Piecewise-constant table lookups yield zero local gradients with respect to t_d, trapping gradient-based optimizers.",
+  "explanations": [
+    "least_squares routinely handles dozens or thousands of parameters.",
+    "Correct. Outer profile search avoids the zero-gradient trap and directly exposes the identifiability valley.",
+    "Causal transport dead-time satisfies t_d ≥ 0.",
+    "Jointly optimizing (K, τ, α_max) inside each candidate t_d is the proper profile-likelihood formulation."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch03_q3">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "3. On the unseen held-out bag `take_2` around $t \\approx 14.1\\text{–}16.0\\text{ s}$, measured yaw rate hits $-1.03\\text{ rad/s}$ while the `take_1`-fitted model predicts only about $-0.50\\text{ rad/s}$. What is the primary physical cause?",
+  "options": [
+    "The TurtleBot4 gyroscope scale factor suddenly doubled during `take_2`.",
+    "Coupled differential-drive wheel-speed budget saturation: `take_1` always drove with $v_{\\mathrm{cmd}}=0.5\\text{ m/s}$, stealing wheel headroom and clipping yaw rate, whereas `take_2` commanded pure spin-in-place ($v_{\\mathrm{cmd}}=0$).",
+    "The ROS 2 coordinate convention flipped handedness mid-bag.",
+    "Pure dead-time $t_d$ jumped from $0.15\\text{ s}$ to $1.0\\text{ s}$ during the turn."
+  ],
+  "answer": 1,
+  "summary": "Training solely at v_cmd = 0.5 m/s hid the coupled wheel-speed limit, producing an OOD gain mismatch during pure spin-in-place.",
+  "explanations": [
+    "A hardware IMU scale factor does not double within seconds between consecutive runs.",
+    "Correct. Regime-stratified residual checks instantly catch unmodeled coupled actuator saturation.",
+    "A sign flip would negate the signal rather than doubling its magnitude.",
+    "Transport delay shifts timing/phase, not steady-state angular velocity amplitude."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch03_q4">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "4. A robot heading loop has pure delay $t_d = 0.15\\text{ s}$. Raising $K_p$ pushes gain crossover frequency from $\\omega_c = 2\\text{ rad/s}$ to $\\omega_c = 5\\text{ rad/s}$. How much additional phase lag is introduced solely by the pure delay?",
+  "options": [
+    "$0^\\circ$, because pure delay attenuates magnitude rather than shifting phase.",
+    "Approximately $25.8^\\circ$ ($-\\Delta\\omega\\cdot t_d = -3 \\times 0.15\\text{ rad}$).",
+    "Approximately $85.9^\\circ$.",
+    "Phase margin actually increases by $25.8^\\circ$."
+  ],
+  "answer": 1,
+  "summary": "$\\Delta\\phi = -(\\omega_{c2} - \\omega_{c1})t_d = -3 \\times 0.15 = -0.45\\text{ rad} \\approx -25.78^\\circ$.",
+  "explanations": [
+    "The exact opposite is true: |exp(-jωt_d)| ≡ 1 while phase decreases linearly as -ωt_d.",
+    "Correct. Losing an extra 25.8° when PM was only ~20° pushes the loop into negative margin and weaving oscillation.",
+    "85.9° corresponds to 1.5 rad (which would require Δω = 10 rad/s).",
+    "Delay strictly erodes phase margin; it can never improve it."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch03_q5">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "5. Which statement regarding infinite-horizon discrete LQR (DARE) and $S^3$ unit-quaternion attitude feedback is strictly **true**?",
+  "options": [
+    "Scaling both $\\mathbf{Q}$ and $\\mathbf{R}$ by $10\\times$ moves closed-loop eigenvalues $10\\times$ closer to the origin.",
+    "Discrete-time closed-loop stability requires $\\operatorname{Re}(\\lambda(\\mathbf{A} - \\mathbf{B}\\mathbf{K})) < 0$.",
+    "Including $\\operatorname{sign}(q_{e,w})$ in $\\boldsymbol{\\tau} = -K_p\\operatorname{sign}(q_{e,w})\\mathbf{q}_{e,v} - K_d\\boldsymbol{\\omega}_e$ eliminates double-cover unwinding on $S^3$ so the body always takes the shortest geodesic arc.",
+    "Even if an unstable mode is uncontrollable, setting $\\mathbf{R}$ sufficiently small enables DARE to stabilize every state."
+  ],
+  "answer": 2,
+  "summary": "Because q and -q encode the same SO(3) rotation, sign(q_e,w) folds the error quaternion onto the upper hemisphere to avoid 360° unwinding.",
+  "explanations": [
+    "LQR depends only on the relative ratio of Q to R; scaling both by 10 leaves K and all eigenvalues identical.",
+    "Re(λ) < 0 is the continuous-time criterion; discrete stability requires |λ| < 1 (inside the unit circle).",
+    "Correct. Omitting the sign term triggers long-arc unwinding whenever q_e,w < 0.",
+    "No feedback gain can stabilize an uncontrollable unstable mode regardless of R."
+  ]
+}
+</script>
+</fieldset>
+```

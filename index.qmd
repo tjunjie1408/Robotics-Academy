@@ -1,0 +1,176 @@
+# Welcome to Robotics Academy (P1–P4 Zero-Shortcut Transition Guide) {#sec-welcome .unnumbered}
+
+This interactive Quarto textbook is tailored for an engineer transitioning from **SciML / JAX (`ApexPINN`)** and **native systems programming (`RustForge-RL`)** into core robotics—covering rigid-body Lie-group geometry, real-robot system identification, optimal control, probabilistic state estimation, factor-graph SLAM, Modern C++17 / `Eigen3`, and real-time ROS 2 architecture.
+
+Every primary open textbook PDF, official course repository, **real Clearpath TurtleBot4 ROS 2 `.db3` bag**, **Olin College occupancy grid map**, **PRBonn Modern C++17 / `Eigen3` LiDAR odometry codebase**, and **downscaled F1TENTH `Spielberg` circuit** has been pulled locally into `resources/`. Every static plot in this book is computed live at render time from those real datasets and first-principles simulations.
+
+::: {.bridge-note}
+**Why zero shortcuts?**
+Typical robotics tutorials start by asking you to copy `ros2 launch nav2_bringup` or call `scipy.spatial.transform.Rotation`. This curriculum takes the opposite route: **derive every equation from first principles -> validate it in live Python/C++ simulations against real `.db3` bag telemetry -> break intuition interactively inside browser HTML5 `<canvas>` sandboxes -> pass 52 self-grading quiz questions and 4 automated homework suites (including strict `EIGEN_RUNTIME_NO_MALLOC` zero-heap-allocation C++17 checks).**
+:::
+
+## Learning Sequence: Strictly `P1 -> P2 -> P3 -> P4`
+
+```mermaid
+flowchart TD
+  subgraph Bg["Your Existing Technical Leverage"]
+    A1["ApexPINN (JAX / Diffrax)<br/>Identifiability · Adjoints · Calibration · Vectorized Rollout"]
+    A2["RustForge-RL (Rust / PyO3)<br/>Ownership · Memory Layout · End-to-End Throughput Benchmarks"]
+  end
+
+  subgraph P1["P1 · Rigid-Body Geometry, Lie Groups & Multibody Dynamics (Ch 1–2)"]
+    P1a["Ch1: SO(2)/SE(2)/SO(3)/SE(3) Lie Groups & Tangent Derivatives"]
+    P1b["Ch2: PoE Kinematics · Singularities · Euler-Lagrange & Pacejka Tires"]
+  end
+
+  subgraph P2["P2 · Feedback Control, Trajectory Optimization & Contact (Ch 3–4)"]
+    P2a["Ch3: Symplectic Integrators · TurtleBot4 SysID · Phase Margin · LQR"]
+    P2b["Ch4: Direct Collocation · iLQR · Delayed MPC · MPPI · Contact LCP"]
+  end
+
+  subgraph P3["P3 · Probabilistic State Estimation & Factor-Graph SLAM (Ch 5–6)"]
+    P3a["Ch5: Error-State EKF · NEES/NIS · Real-Bag ESDF Particle Filter"]
+    P3b["Ch6: Log-Odds Mapping · SVD/Huber ICP · Sparse Factor Graphs"]
+  end
+
+  subgraph P4["P4 · Modern C++17 / Eigen3 & Real-Time ROS 2 Racing (Ch 7–8)"]
+    P4a["Ch7: Rust->C++17 · Eigen3 Pitfalls · Live Zero-Malloc Benchmark"]
+    P4b["Ch8: DDS QoS · tf2 Trees · Spielberg TTC & Closed-Loop Racing"]
+  end
+
+  Gate["Ch9: HW1–HW4 Automated Tests + 12-Question Capstone Exam"]
+  Vault["Ch10: Deferred Vault (MIT 6.832 / GP-SLAM / MJX / Full Nav2)"]
+
+  A1 --> P1a
+  A1 --> P2b
+  A1 --> P3a
+  A2 --> P4a
+  P1a --> P1b --> P2a --> P2b --> P3a --> P3b --> P4a --> P4b --> Gate --> Vault
+```
+
+### Conceptual Bridge: From `ApexPINN` & `RustForge-RL` to Robotics
+
+| Experience You Already Own | Equivalent Core Robotics Concept | Chapter |
+| :--- | :--- | :--- |
+| Euclidean latent state $(h, w) \in \mathbb{R}^2$ with standard addition | Curved Lie-group manifolds $SO(3)/SE(3)$ with $\oplus / \ominus$ perturbations and left/right Jacobians | Ch 1 |
+| `ApexPINN` `Tsit5` + `jump_ts` piecewise-smooth knots | Symplectic/RK4 energy conservation and non-smooth contact complementarity (LCP) | Ch 3–4 |
+| `S1` synthetic identifiability & Gauss-Newton eigenvalues | System ID, TurtleBot4 dead-time fitting, and sparse Pose-Graph information matrix $\mathbf{H}$ | Ch 3, 6 |
+| 5-lap stint residual anchoring vs. full-race open-loop drift | Smooth local `/odom` increments vs. global accumulated drift & loop-closure correction | Ch 5–6 |
+| CRPS & 90% prediction-interval coverage calibration | Kalman filter consistency checks (**NEES / NIS** $\chi^2$ bounds) | Ch 5 |
+| `simulator.py` vectorized `jax.vmap + lax.scan` Monte Carlo rollouts | **50 Hz closed-loop MPPI** sampling optimal control & F1TENTH racing | Ch 4, 8 |
+| `RustForge-RL` ownership, zero FFI crossings & native latency benchmarks | Modern C++17 RAII / `Eigen3` / `EIGEN_RUNTIME_NO_MALLOC` microsecond kernels | Ch 7–8 |
+
+## Live Audit of Local Open Resources
+
+The table below is generated dynamically by Python on every `quarto render`, verifying local PDF digests, repository commits, and real TurtleBot4 `.db3` bag message counts:
+
+```{python}
+#| label: tbl-resource-audit
+#| tbl-cap: "Live verification table of locally fetched open PDFs, repositories, and real ROS 2 bags"
+import hashlib
+import subprocess
+from pathlib import Path
+from IPython.display import Markdown, display
+
+root = Path("resources")
+books_dir = root / "books"
+repos_dir = root / "repos"
+
+book_specs = [
+    ("MR.pdf", "P1", "Lynch & Park, *Modern Robotics* Preprint"),
+    ("sola_micro_lie_theory.pdf", "P1", "Joan Sola et al., *A micro Lie theory for state estimation in robotics*"),
+    ("barfoot_ser24.pdf", "P3", "Tim Barfoot, *State Estimation for Robotics* (2nd Ed., 2024)"),
+]
+
+md_lines = [
+    "### 1. Open Textbooks & Tutorial PDFs (`resources/books/`)",
+    "",
+    "| Stage | File | Description | Size | SHA-256 (12 hex) |",
+    "| :--- | :--- | :--- | ---: | :--- |",
+]
+
+for fname, stage, desc in book_specs:
+    p = books_dir / fname
+    if p.exists():
+        mb = p.stat().st_size / (1024 * 1024)
+        h = hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+        md_lines.append(f"| **{stage}** | `{fname}` | {desc} | {mb:.2f} MB | `{h}` |")
+    else:
+        md_lines.append(f"| **{stage}** | `{fname}` | {desc} | *missing* | `-` |")
+
+repo_specs = [
+    ("ModernRobotics", "P1", "Lynch & Park official Python/MATLAB kinematics & dynamics library"),
+    ("cmu_16_745_notebooks", "P2", "CMU 16-745 Optimal Control & RL official lecture notebooks"),
+    ("cmu_16_745_hw/HW1_S25", "P2", "CMU 16-745 Spring 2025 Homework 1"),
+    ("cmu_16_745_hw/HW2_S25", "P2", "CMU 16-745 Spring 2025 Homework 2"),
+    ("cmu_16_745_hw/HW3_S25", "P2", "CMU 16-745 Spring 2025 Homework 3"),
+    ("cmu_16_745_hw/HW4_S25", "P2", "CMU 16-745 Spring 2025 Homework 4"),
+    ("robot_localization", "P2/P3", "Olin real TurtleBot4 `.db3` bags + `mac_1st_floor_final` occupancy map"),
+    ("kinematic-icp", "P4", "PRBonn (Stachniss/Vizzo) Modern C++17 + Eigen3 LiDAR odometry"),
+    ("f1tenth_gym", "P4", "F1TENTH 1:10 autonomous racing simulation environment"),
+    ("f1tenth_racetracks", "P4", "F1TENTH 20+ downscaled real F1/DTM circuits (including Spielberg)"),
+    ("f1tenth_labs", "P4", "F1TENTH ROS course lab skeletons & LaTeX handouts"),
+]
+
+md_lines += [
+    "",
+    "### 2. Official Course Repositories & Real-Robot Datasets (`resources/repos/`)",
+    "",
+    "| Stage | Local Path | Description | Commit |",
+    "| :--- | :--- | :--- | :--- |",
+]
+
+for rel, stage, desc in repo_specs:
+    rp = repos_dir / rel
+    if (rp / ".git").exists():
+        sha = subprocess.check_output(
+            ["git", "-C", str(rp), "rev-parse", "--short", "HEAD"], text=True
+        ).strip()
+        md_lines.append(f"| **{stage}** | `resources/repos/{rel}` | {desc} | `{sha}` |")
+    else:
+        md_lines.append(f"| **{stage}** | `resources/repos/{rel}` | {desc} | *missing* |")
+
+from robotics_lab.bag_loader import DEFAULT_BAG_TAKE1, DEFAULT_BAG_TAKE2, summarize_bag
+
+md_lines += [
+    "",
+    "### 3. Real TurtleBot4 ROS 2 Bags Used in Chapters 3, 5, 6 & HW3",
+    "",
+    "| Bag Directory | Duration (s) | Total Messages | Key Topic Counts |",
+    "| :--- | ---: | ---: | :--- |",
+]
+for label, bp in [("`macfirst_floor_take_1`", DEFAULT_BAG_TAKE1), ("`macfirst_floor_take_2`", DEFAULT_BAG_TAKE2)]:
+    if bp.exists():
+        info = summarize_bag(bp)
+        top_str = ", ".join(
+            f"`{k}`: {v[1]}"
+            for k, v in sorted(info["topics"].items())
+            if k in ("/cmd_vel", "/odom", "/scan")
+        )
+        md_lines.append(f"| {label} | {info['duration_s']:.1f} | {info['message_count']} | {top_str} |")
+
+display(Markdown("\n".join(md_lines)))
+```
+
+## Companion Lecture Videos (Recommended Along Each Stage)
+
+| Stage | Video Series | Official Entry |
+| :--- | :--- | :--- |
+| **P1** | Northwestern *Modern Robotics* video supplements | <https://modernrobotics.northwestern.edu/> |
+| **P2** | CMU 16-745 *Optimal Control & RL* (Spring 2025) | <https://optimalcontrol.ri.cmu.edu/lectures/> |
+| **P3** | Cyrill Stachniss *SLAM Course* (Uni Bonn) | YouTube search `Cyrill Stachniss SLAM Course` |
+| **P4** | Ignacio Vizzo & Cyrill Stachniss *Modern C++* (Uni Bonn) | YouTube search `Modern C++ Ignacio Vizzo Cyrill Stachniss` |
+| **P4** | RoboRacer / F1TENTH Autonomous Racing | <https://roboracer.ai/> |
+
+## Recommended Study Workflow
+
+1. **Work sequentially through Chapters 1–8**: Every core chapter ends with **5 self-grading interactive quiz questions** (score persisted in browser `localStorage`, full KaTeX derivations on reveal) and includes **1 live HTML5 `<canvas>` laboratory**—push the sliders until a controller oscillates or a filter diverges before reading the derivation.
+2. **Use derivation accordions honestly**: Long algebraic steps sit inside native `<details>` accordions. Attempt three lines on paper before expanding.
+3. **Pass all four automated homework suites (`HW1–HW4`)**: All stubs in `homework/` remain unspoiled `TODO` skeletons. Full specifications and hints live in [Chapter 9: Homework Specifications & Capstone Exam](09_homework_and_quizzes.qmd). Run from the project root:
+   ```bash
+   uv run pytest homework/hw1_p1_lie_kinematics/test_hw1.py
+   uv run pytest homework/hw2_p2_optimal_control/test_hw2.py
+   uv run pytest homework/hw3_p3_state_estimation_bag/test_hw3.py
+   uv run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py
+   ```
+4. **Keep Chapter 10 frozen until gated criteria pass**: Only unlock [Chapter 10: Deferred Advanced Tracks](10_frozen_vault_roadmap.qmd) (MIT 6.832, Continuous-Time GP-SLAM, MuJoCo MJX, full Nav2/Gazebo) after passing `HW1–HW4` and scoring at least **10 / 12** on the Chapter 9 Capstone Exam.

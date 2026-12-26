@@ -1,0 +1,1192 @@
+# Trajectory Optimization, Delay-Compensated MPC, MPPI, and Contact Dynamics {#sec-p2-trajopt-mpc-contact}
+
+Linear Quadratic Regulators (Chapter 03) shine near an operating equilibrium, yet real robots constantly operate far outside linear regimes: threading around tight obstacles, saturating steering and torque actuators, tracking aggressive chicanes across pure transport delays, and slamming feet or grippers onto rigid surfaces governed by Coulomb friction. This chapter assembles the four pillars of modern nonlinear robotics control and simulation:
+
+1. **Direct Collocation vs. Soft-Penalty PINNs**: Why `ApexPINN`'s soft-residual `M1` collocation stalled in `S1`, whereas hard-constraint **Hermite-Simpson / Trapezoidal Direct Collocation** solved via SQP/KKT powers industrial trajectory optimization.
+2. **Differential Dynamic Programming / iLQR**: Backward Riccati passes with Levenberg-Marquardt regularization and backtracking line search to bend nonlinear trajectories smoothly around obstacles.
+3. **Receding-Horizon MPC and Sampling-Based MPPI**: Enforcing saturation and slew-rate limits while compensating for Chapter 03's real TurtleBot4 dead-time ($t_d \approx 0.15\text{–}0.18\text{ s}$), then mapping `ApexPINN`'s `jax.vmap + jax.lax.scan` simulator directly into a real-time 50 Hz **MPPI** obstacle-avoidance controller.
+4. **Non-Smooth Contact Dynamics & LCP Complementarity**: Normal gap complementarity, Moreau velocity-level time-stepping, and Coulomb friction cones driving stick-slip transitions.
+
+> **Local Reference Reading (CMU 16-745 *Optimal Control & RL*, Spring 2025)**: Explore `resources/repos/cmu_16_745_notebooks/Lecture 4/equality-constraints.ipynb`, `Lecture 6/merit-functions.ipynb`, `Lecture 10/mpc.ipynb`, `Lecture 11/acrobot-ilqr.ipynb`, `Lecture 12/cartpole.ipynb`, `Lecture 13/dircol.ipynb`, `Lecture 14/rbsim.ipynb`, `Lecture 17/hybrid-ball.ipynb`, `Lecture 17/hopper.ipynb`, and `resources/repos/cmu_16_745_hw/HW2_S25`–`HW4_S25`.
+
+::: {.bridge-note}
+**The Crucial `ApexPINN` `M1` Insight: Soft-Penalty PINN vs. Hard Direct Collocation**
+
+In **`ApexPINN`**, training a physics-informed neural network (`M1`) with a soft ODE residual penalty $\mathcal{L} = \mathcal{L}_{\mathrm{data}} + w_{\mathrm{phys}} \|\dot{\hat{x}} - f(\hat{x}, u)\|^2$ stalled badly in the `S1` parameter-recovery benchmark (`0/10` exact recoveries). Why? Because **soft penalty weights create severely ill-conditioned Hessian spectra**: shrink $w_{\mathrm{phys}}$ and the network ignores physics; crank $w_{\mathrm{phys}}$ up and the optimizer freezes on the trivial manifold while starving data gradients.
+
+Robotics **Direct Collocation** flips the script completely. Instead of blending physics into an unconstrained neural loss, it turns states and controls at knot points $\{x_k, u_k\}_{k=0}^N$ into decision variables and enforces the discrete integration defects as **hard nonlinear equality constraints**:
+
+$$\mathbf{c}_k(\mathbf{z}) = \mathbf{x}_{k+1} - \mathbf{x}_k - \frac{\Delta t}{6}\bigl(\mathbf{f}_k + 4\mathbf{f}_{m,k} + \mathbf{f}_{k+1}\bigr) = \mathbf{0}$$
+
+Solved via Sequential Quadratic Programming (SQP, e.g., `scipy.optimize.minimize(..., method="SLSQP")`, SNOPT, or IPOPT), **Lagrange multipliers (dual variables $\boldsymbol{\lambda}$)** adjust *automatically* at every iteration to balance objective descent against exact KKT feasibility — delivering defects below $10^{-9}$ with zero fragile penalty-weight guessing!
+:::
+
+---
+
+## 1. Direct Collocation: Trapezoidal and Hermite-Simpson Defect Constraints
+
+Given a continuous-time plant $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, \mathbf{u})$ over horizon $[0, T]$ discretized into $N$ intervals of length $h = T/N$, Direct Collocation stacks all knot states and controls into a single sparse NLP vector $\mathbf{z} = [\mathbf{x}_0^\top, \mathbf{u}_0^\top, \dots, \mathbf{x}_N^\top, \mathbf{u}_N^\top]^\top$:
+
+$$\min_{\mathbf{z}} \; \Phi(\mathbf{x}_N) + \sum_{k=0}^{N-1} \ell_k(\mathbf{x}_k, \mathbf{u}_k)$$
+
+subject to initial/boundary conditions, actuator bounds $\mathbf{u}_{\min} \le \mathbf{u}_k \le \mathbf{u}_{\max}$, obstacle inequalities $\mathbf{g}(\mathbf{x}_k) \le \mathbf{0}$, and **collocation defect equalities**:
+
+- **Trapezoidal Collocation** ($O(h^3)$ local defect, quadratic state interpolation):
+  $$\mathbf{x}_{k+1} - \mathbf{x}_k - \frac{h}{2}\bigl(\mathbf{f}(\mathbf{x}_k, \mathbf{u}_k) + \mathbf{f}(\mathbf{x}_{k+1}, \mathbf{u}_{k+1})\bigr) = \mathbf{0}$$
+- **Hermite-Simpson Collocation** ($O(h^5)$ local defect, cubic spline state interpolation with midpoint control $\mathbf{u}_{m,k} = \tfrac{1}{2}(\mathbf{u}_k + \mathbf{u}_{k+1})$):
+  $$\mathbf{x}_{m,k} = \frac{1}{2}(\mathbf{x}_k + \mathbf{x}_{k+1}) + \frac{h}{8}\bigl(\mathbf{f}_k - \mathbf{f}_{k+1}\bigr)$$
+  $$\mathbf{x}_{k+1} - \mathbf{x}_k - \frac{h}{6}\bigl(\mathbf{f}_k + 4\mathbf{f}(\mathbf{x}_{m,k}, \mathbf{u}_{m,k}) + \mathbf{f}_{k+1}\bigr) = \mathbf{0}$$
+
+<details class="derivation-details">
+<summary>Expand comparison: Why KKT multipliers beat fixed soft penalty weights on stiff constraints</summary>
+<div class="derivation-body">
+
+Consider minimizing $J(\mathbf{z})$ subject to equality constraints $\mathbf{c}(\mathbf{z}) = \mathbf{0}$.
+
+**Soft penalty method (PINN-style)**: Minimizes $\mathcal{L}_{\rho}(\mathbf{z}) = J(\mathbf{z}) + \frac{\rho}{2}\|\mathbf{c}(\mathbf{z})\|^2$. At its stationarity point:
+
+$$\nabla J(\mathbf{z}_\rho) + \rho\,\nabla\mathbf{c}(\mathbf{z}_\rho)^\top \mathbf{c}(\mathbf{z}_\rho) = \mathbf{0}$$
+
+Comparing against the true KKT condition $\nabla J(\mathbf{z}^*) + \nabla\mathbf{c}(\mathbf{z}^*)^\top \boldsymbol{\lambda}^* = \mathbf{0}$ reveals that $\rho\,\mathbf{c}(\mathbf{z}_\rho) \approx \boldsymbol{\lambda}^*$. Therefore, exact feasibility ($\mathbf{c} \to \mathbf{0}$) forces **$\rho \to \infty$**, causing the Hessian condition number $\kappa(\nabla^2 \mathcal{L}_\rho)$ to explode linearly with $\rho$! First-order optimizers like Adam or SGD zigzag endlessly along narrow valleys and never satisfy physics accurately.
+
+**Hard-constraint SQP / KKT**: Introduces explicit dual variables $\boldsymbol{\lambda}$ inside the Lagrangian $\mathcal{L}(\mathbf{z}, \boldsymbol{\lambda}) = J(\mathbf{z}) + \boldsymbol{\lambda}^\top \mathbf{c}(\mathbf{z})$ and solves the coupled Newton-KKT linear system directly:
+
+$$\begin{bmatrix} \nabla^2_{\mathbf{z}\mathbf{z}}\mathcal{L} & \mathbf{C}^\top \\ \mathbf{C} & \mathbf{0} \end{bmatrix} \begin{bmatrix} \Delta\mathbf{z} \\ \Delta\boldsymbol{\lambda} \end{bmatrix} = -\begin{bmatrix} \nabla J + \mathbf{C}^\top\boldsymbol{\lambda} \\ \mathbf{c}(\mathbf{z}) \end{bmatrix}$$
+
+where $\mathbf{C} = \partial\mathbf{c}/\partial\mathbf{z}$ is block-bidiagonal and ultra-sparse! Even with finite, modest conditioning, Newton-KKT achieves **local quadratic convergence** to exact physical feasibility ($\|\mathbf{c}\|_\infty \le 10^{-9}$).
+
+| Property | Soft-Penalty PINN (`ApexPINN M1`) | Hard Direct Collocation (SQP / IPOPT) |
+| :--- | :--- | :--- |
+| Dynamics enforcement | Weighted MSE loss term $w_{\mathrm{phys}}\|\text{res}\|^2$ | Hard equality defect $\mathbf{c}_k(\mathbf{z}) = \mathbf{0}$ |
+| Multiplier tuning | Manual hyperparameter sweep ($w_{\mathrm{phys}}$) | Automatic dual variables $\boldsymbol{\lambda}^*$ via KKT |
+| Conditioning as error $\to 0$ | Blows up as $\rho \to \infty$ | Bounded when LICQ holds |
+| Typical defect residual | $10^{-2}$ to $10^{-1}$ (drift remains) | $10^{-9}$ to $10^{-12}$ (machine-tight) |
+| Exploits sparsity | Dense network backpropagation | Block-bidiagonal sparse KKT factorization |
+
+</div>
+</details>
+
+To make that contrast concrete, run the quick Hermite-Simpson vs. soft-penalty verification on a minimum-energy double-integrator transfer ($p: 0 \to 1, v: 0 \to 0$ in $T = 2\text{ s}$):
+
+```{python}
+#| label: dircol-vs-soft-check
+import numpy as np
+from scipy.optimize import minimize
+
+N = 10
+T = 2.0
+h = T / N
+# Decision vector z = [p_0..p_N, v_0..v_N, u_0..u_N]
+idx_p = slice(0, N + 1)
+idx_v = slice(N + 1, 2 * (N + 1))
+idx_u = slice(2 * (N + 1), 3 * (N + 1))
+
+
+def hs_defects(z):
+    p, v, u = z[idx_p], z[idx_v], z[idx_u]
+    # f(x, u) = [v, u]
+    def_p = np.zeros(N)
+    def_v = np.zeros(N)
+    for k in range(N):
+        um = 0.5 * (u[k] + u[k + 1])
+        vm = 0.5 * (v[k] + v[k + 1]) + (h / 8.0) * (u[k] - u[k + 1])
+        def_p[k] = p[k + 1] - p[k] - (h / 6.0) * (v[k] + 4.0 * vm + v[k + 1])
+        def_v[k] = v[k + 1] - v[k] - (h / 6.0) * (u[k] + 4.0 * um + u[k + 1])
+    bcs = np.array([p[0] - 0.0, v[0] - 0.0, p[-1] - 1.0, v[-1] - 0.0])
+    return np.concatenate([bcs, def_p, def_v])
+
+
+def obj(z):
+    u = z[idx_u]
+    u_mid = 0.5 * (u[:-1] + u[1:])
+    # Exact Simpson quadrature of ∫_0^T u(t)^2 dt (exact for piecewise-linear u)
+    return (h / 6.0) * np.sum(u[:-1]**2 + 4.0 * u_mid**2 + u[1:]**2)
+
+
+z0 = np.zeros(3 * (N + 1))
+sol_hard = minimize(obj, z0, method="SLSQP",
+                    constraints={"type": "eq", "fun": hs_defects},
+                    options={"ftol": 1e-12, "maxiter": 200})
+
+# Soft penalty comparison with modest PINN-like weight rho=20
+rho = 20.0
+sol_soft = minimize(lambda z: obj(z) + 0.5 * rho * np.sum(hs_defects(z)**2),
+                    z0, method="BFGS")
+
+# Analytical minimum energy for double integrator p(0)=0->p(T)=1, v=0->0 is 12 / T^3 = 1.5
+print(f"Analytical optimum J* = {12.0 / T**3:.6f}")
+print(f"Hard DirCol (SLSQP)   : J = {obj(sol_hard.x):.6f}, max|defect| = {np.max(np.abs(hs_defects(sol_hard.x))):.2e}")
+print(f"Soft Penalty (rho=20) : J = {obj(sol_soft.x):.6f}, max|defect| = {np.max(np.abs(hs_defects(sol_soft.x))):.2e}, p(T)={sol_soft.x[N]:.4f}")
+```
+
+Notice how hard Hermite-Simpson Direct Collocation hits the exact analytical optimum $J^* = 1.500000$ with defect $< 10^{-11}$, whereas soft penalty ($\rho = 20$) under-reaches the goal (`p(T) < 1`) and violates the dynamics!
+
+---
+
+## 2. Iterative LQR (iLQR) and Differential Dynamic Programming
+
+While Direct Collocation optimizes states and controls simultaneously, **iLQR** (a Gauss-Newton variant of DDP) is a **shooting** method that keeps every iterate strictly dynamically feasible by rolling out $\mathbf{x}_{t+1} = \mathbf{f}(\mathbf{x}_t, \mathbf{u}_t)$ and alternating between a **Backward Riccati Pass** and a **Forward Line-Search Rollout**.
+
+<details class="derivation-details">
+<summary>Expand full derivation: iLQR Backward Pass ($Q_x, Q_u, Q_{xx}, Q_{uu}, Q_{ux}$) and Regularization</summary>
+<div class="derivation-body">
+
+Given a nominal feasible trajectory $(\bar{\mathbf{X}}, \bar{\mathbf{U}})$ minimizing $J = \Phi(\mathbf{x}_N) + \sum_{t=0}^{N-1} \ell(\mathbf{x}_t, \mathbf{u}_t)$, define perturbations $\delta\mathbf{x}_t = \mathbf{x}_t - \bar{\mathbf{x}}_t$ and $\delta\mathbf{u}_t = \mathbf{u}_t - \bar{\mathbf{u}}_t$.
+
+**1. Terminal initialization**:
+
+$$V_x^{(N)} = \nabla_x \Phi(\bar{\mathbf{x}}_N), \qquad V_{xx}^{(N)} = \nabla^2_{xx} \Phi(\bar{\mathbf{x}}_N)$$
+
+**2. Second-order expansion of the action-value function $Q(\delta\mathbf{x}_t, \delta\mathbf{u}_t)$**:
+
+Linearizing dynamics $\delta\mathbf{x}_{t+1} \approx \mathbf{A}_t \delta\mathbf{x}_t + \mathbf{B}_t \delta\mathbf{u}_t$ (omitting the expensive second-order dynamics tensor $\mathbf{f}_{xx}, \mathbf{f}_{uu}, \mathbf{f}_{ux}$ — the sole difference between iLQR and full DDP):
+
+$$\begin{aligned}
+\mathbf{Q}_x &= \ell_x + \mathbf{A}_t^\top V_x^{(t+1)} \\
+\mathbf{Q}_u &= \ell_u + \mathbf{B}_t^\top V_x^{(t+1)} \\
+\mathbf{Q}_{xx} &= \ell_{xx} + \mathbf{A}_t^\top V_{xx}^{(t+1)} \mathbf{A}_t \\
+\mathbf{Q}_{uu} &= \ell_{uu} + \mathbf{B}_t^\top \bigl(V_{xx}^{(t+1)} + \mu \mathbf{I}\bigr) \mathbf{B}_t \\
+\mathbf{Q}_{ux} &= \ell_{ux} + \mathbf{B}_t^\top \bigl(V_{xx}^{(t+1)} + \mu \mathbf{I}\bigr) \mathbf{A}_t
+\end{aligned}$$
+
+Here $\mu \ge 0$ is the **Levenberg-Marquardt state regularization** parameter (crucial when obstacle barriers or non-convex costs make $V_{xx}$ indefinite). Whenever $\mathbf{Q}_{uu}$ fails a positive-definite check, abort the pass, increase $\mu \leftarrow 10\mu$, and retry.
+
+**3. Optimal affine perturbation policy** ($\nabla_{\delta\mathbf{u}} Q = \mathbf{0}$):
+
+$$\delta\mathbf{u}_t^* = \mathbf{k}_t + \mathbf{K}_t\,\delta\mathbf{x}_t, \qquad \mathbf{k}_t = -\mathbf{Q}_{uu}^{-1}\mathbf{Q}_u, \qquad \mathbf{K}_t = -\mathbf{Q}_{uu}^{-1}\mathbf{Q}_{ux}$$
+
+where $\mathbf{k}_t$ is the **open-loop feedforward improvement** and $\mathbf{K}_t$ is the **closed-loop local LQR feedback gain** stabilizing the forward pass against nonlinear drift!
+
+**4. Value-function recursion back to $t$**:
+
+$$\begin{aligned}
+V_x^{(t)} &= \mathbf{Q}_x + \mathbf{K}_t^\top \mathbf{Q}_{uu}\mathbf{k}_t + \mathbf{K}_t^\top \mathbf{Q}_u + \mathbf{Q}_{ux}^\top \mathbf{k}_t \\
+V_{xx}^{(t)} &= \mathbf{Q}_{xx} + \mathbf{K}_t^\top \mathbf{Q}_{uu}\mathbf{K}_t + \mathbf{K}_t^\top \mathbf{Q}_{ux} + \mathbf{Q}_{ux}^\top \mathbf{K}_t
+\end{aligned}$$
+
+Symmetrize $V_{xx}^{(t)} \leftarrow \tfrac{1}{2}(V_{xx}^{(t)} + (V_{xx}^{(t)})^\top)$ every step to prevent floating-point drift.
+
+**5. Forward rollout with backtracking line search**:
+
+Sweep step sizes $\alpha \in \{1.0, 0.5, 0.25, 0.1, 0.03, 0.01\}$ using the nonlinear dynamics directly:
+
+$$\mathbf{u}_t^{\mathrm{new}} = \operatorname{clip}\!\Bigl(\bar{\mathbf{u}}_t + \alpha\,\mathbf{k}_t + \mathbf{K}_t(\mathbf{x}_t^{\mathrm{new}} - \bar{\mathbf{x}}_t),\; \mathbf{u}_{\min},\; \mathbf{u}_{\max}\Bigr)$$
+
+Accept the first $\alpha$ achieving strict cost decrease $J(\mathbf{X}^{\mathrm{new}}, \mathbf{U}^{\mathrm{new}}) < J(\bar{\mathbf{X}}, \bar{\mathbf{U}})$ and shrink $\mu$; otherwise raise $\mu$.
+
+</div>
+</details>
+
+### 2.1 Experiment 1: Real iLQR Obstacle-Avoidance Convergence
+
+We run iLQR on a nonlinear midpoint-integrated unicycle robot starting at $(0, 0, 0.35\text{ rad})$ aiming for $(4.0, 2.4, 0.0)$ while a circular obstacle sits right along the initial trajectory guess. Note the Gauss-Newton PSD obstacle Hessian $\ell_{xx} \mathrel{+}= w_{\mathrm{obs}}\,\mathbf{n}\mathbf{n}^\top$, which guarantees curvature convexity toward the obstacle normal.
+
+```{python}
+#| label: fig-ilqr-obstacle-avoidance
+#| fig-cap: "Nonlinear iLQR trajectory optimization around a circular obstacle: (a) spatial trajectory snapshots at iterations 0, 2, 6, and 15 (iter 0 pierces the obstacle, iter 2 bends sharply around it, iter 6–15 refine smoothness and goal arrival); (b) monotonic total cost decay across iterations; (c) minimum clearance from obstacle boundary and optimal control profiles (v, ω)."
+import numpy as np
+import matplotlib.pyplot as plt
+
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=9.8)
+
+dt_ilqr = 0.1
+N_ilqr = 45
+x0 = np.array([0.0, 0.0, 0.54])
+goal = np.array([4.0, 2.4, 0.0])
+obs_c = np.array([2.0, 1.2])
+obs_r = 0.65
+safe_r = obs_r + 0.35
+w_obs = 32.0
+
+Q_run = np.diag([0.2, 0.2, 0.02])
+Q_fin = np.diag([55.0, 55.0, 5.0])
+R_ilqr = np.diag([0.3, 0.8])
+u_ref = np.array([1.0, 0.0])
+
+
+def unicycle_step(x, u):
+    thm = x[2] + 0.5 * dt_ilqr * u[1]
+    return np.array([
+        x[0] + dt_ilqr * u[0] * np.cos(thm),
+        x[1] + dt_ilqr * u[0] * np.sin(thm),
+        x[2] + dt_ilqr * u[1],
+    ])
+
+
+def unicycle_jacobians(x, u):
+    th, v, w = x[2], u[0], u[1]
+    thm = th + 0.5 * dt_ilqr * w
+    ct, st = np.cos(thm), np.sin(thm)
+    A = np.array([
+        [1.0, 0.0, -dt_ilqr * v * st],
+        [0.0, 1.0,  dt_ilqr * v * ct],
+        [0.0, 0.0,  1.0],
+    ])
+    B = np.array([
+        [dt_ilqr * ct, -0.5 * dt_ilqr**2 * v * st],
+        [dt_ilqr * st,  0.5 * dt_ilqr**2 * v * ct],
+        [0.0,           dt_ilqr],
+    ])
+    return A, B
+
+
+def stage_cost(x, u):
+    dx = x - goal
+    c = 0.5 * dx @ Q_run @ dx + 0.5 * (u - u_ref) @ R_ilqr @ (u - u_ref)
+    d = np.hypot(x[0] - obs_c[0], x[1] - obs_c[1])
+    if d < safe_r:
+        m = safe_r - d
+        c += 0.5 * w_obs * m * m
+    return float(c)
+
+
+def stage_derivs(x, u):
+    dx = x - goal
+    lx = Q_run @ dx
+    lxx = Q_run.copy()
+    lu = R_ilqr @ (u - u_ref)
+    luu = R_ilqr.copy()
+    lux = np.zeros((2, 3))
+    p = x[:2] - obs_c
+    d = np.hypot(p[0], p[1])
+    if 1e-6 < d < safe_r:
+        n = p / d
+        m = safe_r - d
+        lx[:2] += -w_obs * m * n
+        lxx[:2, :2] += w_obs * np.outer(n, n)
+    return lx, lu, lxx, luu, lux
+
+
+def rollout_traj(U):
+    X = np.zeros((N_ilqr + 1, 3))
+    X[0] = x0
+    J = 0.0
+    for t in range(N_ilqr):
+        J += stage_cost(X[t], U[t])
+        X[t + 1] = unicycle_step(X[t], U[t])
+    J += 0.5 * (X[N_ilqr] - goal) @ Q_fin @ (X[N_ilqr] - goal)
+    return X, float(J)
+
+
+U = np.tile(np.array([1.05, -0.01]), (N_ilqr, 1))
+X, J = rollout_traj(U)
+snapshots = {0: (X.copy(), J)}
+costs = [J]
+clearances = [float(np.min(np.hypot(X[:, 0] - obs_c[0], X[:, 1] - obs_c[1])) - obs_r)]
+mu = 1e-2
+
+for it in range(1, 16):
+    Vx = Q_fin @ (X[N_ilqr] - goal)
+    Vxx = Q_fin.copy()
+    ks = np.zeros((N_ilqr, 2))
+    Ks = np.zeros((N_ilqr, 2, 3))
+    for t in range(N_ilqr - 1, -1, -1):
+        A, B = unicycle_jacobians(X[t], U[t])
+        lx, lu, lxx, luu, lux = stage_derivs(X[t], U[t])
+        Qx = lx + A.T @ Vx
+        Qu = lu + B.T @ Vx
+        Qxx = lxx + A.T @ Vxx @ A
+        Vreg = Vxx + mu * np.eye(3)
+        Quu = luu + B.T @ Vreg @ B
+        Quu = 0.5 * (Quu + Quu.T) + 1e-6 * np.eye(2)
+        Qux = lux + B.T @ Vreg @ A
+        k_t = -np.linalg.solve(Quu, Qu)
+        K_t = -np.linalg.solve(Quu, Qux)
+        ks[t], Ks[t] = k_t, K_t
+        Vx = Qx + K_t.T @ Quu @ k_t + K_t.T @ Qu + Qux.T @ k_t
+        Vxx = Qxx + K_t.T @ Quu @ K_t + K_t.T @ Qux + Qux.T @ K_t
+        Vxx = 0.5 * (Vxx + Vxx.T)
+
+    accepted = False
+    for alpha in [1.0, 0.5, 0.25, 0.1, 0.03, 0.01]:
+        Un = np.zeros_like(U)
+        Xn = np.zeros_like(X)
+        Xn[0] = x0
+        Jn = 0.0
+        for t in range(N_ilqr):
+            du = alpha * ks[t] + Ks[t] @ (Xn[t] - X[t])
+            Un[t, 0] = np.clip(U[t, 0] + du[0], 0.0, 2.2)
+            Un[t, 1] = np.clip(U[t, 1] + du[1], -2.0, 2.0)
+            Jn += stage_cost(Xn[t], Un[t])
+            Xn[t + 1] = unicycle_step(Xn[t], Un[t])
+        Jn += 0.5 * (Xn[N_ilqr] - goal) @ Q_fin @ (Xn[N_ilqr] - goal)
+        if Jn < J:
+            X, U, J = Xn, Un, float(Jn)
+            mu = max(1e-6, mu * 0.5)
+            accepted = True
+            break
+    if not accepted:
+        mu = min(1e3, mu * 5.0)
+    costs.append(J)
+    clearances.append(float(np.min(np.hypot(X[:, 0] - obs_c[0], X[:, 1] - obs_c[1])) - obs_r))
+    if it in (2, 6, 15):
+        snapshots[it] = (X.copy(), J)
+
+fig, axes = plt.subplots(1, 3, figsize=(14.4, 4.45), gridspec_kw={"width_ratios": [1.3, 0.95, 1.0]})
+
+# Panel (a): Spatial trajectories
+ax = axes[0]
+circle_hard = plt.Circle(obs_c, obs_r, color=PALETTE["red"], alpha=0.22, ec=PALETTE["red"], lw=1.6, label="Obstacle")
+circle_safe = plt.Circle(obs_c, safe_r, fill=False, ec=PALETTE["orange"], ls=":", lw=1.2, label="Safety Buffer")
+ax.add_patch(circle_hard)
+ax.add_patch(circle_safe)
+
+snap_styles = [
+    (0, PALETTE["gray"], "--", 1.6),
+    (2, PALETTE["orange"], "-.", 1.9),
+    (6, PALETTE["teal"], "-", 2.0),
+    (15, PALETTE["blue"], "-", 2.4),
+]
+for it, col, ls, lw in snap_styles:
+    Xi, Ji = snapshots[it]
+    ax.plot(Xi[:, 0], Xi[:, 1], color=col, ls=ls, lw=lw, label=f"Iter {it} (J={Ji:.1f})")
+
+ax.scatter([x0[0]], [x0[1]], color=PALETTE["dark"], s=70, zorder=6, label="Start")
+ax.scatter([goal[0]], [goal[1]], color=PALETTE["green"], marker="*", s=160, zorder=7, label="Goal")
+ax.set_aspect("equal")
+ax.set_xlim(-0.3, 4.6)
+ax.set_ylim(-0.3, 3.1)
+ax.set_xlabel("x (m)")
+ax.set_ylabel("y (m)")
+ax.set_title("(a) iLQR Obstacle-Avoidance Convergence")
+ax.legend(fontsize=7.3, loc="upper left", ncol=2)
+
+# Panel (b): Cost decay
+ax = axes[1]
+iters = np.arange(len(costs))
+ax.plot(iters, costs, marker="o", ms=4.5, color=PALETTE["purple"], lw=2.0)
+for it in (0, 2, 6, 15):
+    ax.scatter([it], [costs[it]], color=PALETTE["red"], s=45, zorder=5)
+ax.set_xlabel("iLQR Iteration")
+ax.set_ylabel("Total Cost $J$")
+ax.set_title("(b) Objective Convergence")
+ax.grid(True)
+
+# Panel (c): Minimum obstacle clearance + optimal controls
+ax = axes[2]
+ax.plot(iters, clearances, marker="s", ms=4.0, color=PALETTE["teal"], lw=2.0, label="Min Clearance (d - r)")
+ax.axhline(0.0, color=PALETTE["red"], ls="--", lw=1.3, label="Collision Boundary (0 m)")
+ax.set_xlabel("iLQR Iteration")
+ax.set_ylabel("Obstacle Clearance (m)")
+ax.set_title("(c) Safety Clearance vs. Iteration")
+ax.legend(fontsize=7.8, loc="lower right")
+
+plt.tight_layout()
+plt.show()
+
+for it in (0, 2, 6, 15):
+    Xi, Ji = snapshots[it]
+    dmin = np.min(np.hypot(Xi[:, 0] - obs_c[0], Xi[:, 1] - obs_c[1])) - obs_r
+    gerr = np.hypot(Xi[-1, 0] - goal[0], Xi[-1, 1] - goal[1])
+    print(f"iLQR iter {it:2d}: J={Ji:6.2f}, min_clearance={dmin:+.3f} m, goal_err={gerr:.3f} m")
+```
+
+---
+
+## 3. Receding-Horizon MPC with Actuator Limits and Dead-Time Compensation
+
+Open-loop trajectory optimization executes the planned sequence blindly. **Model Predictive Control (MPC)** re-solves a constrained finite-horizon optimization every tick $k$ starting from the **current state**, applies **only the first action $\mathbf{u}_0^*$**, shifts the horizon forward, and repeats.
+
+Integrating Chapter 03's real TurtleBot4 finding directly into MPC is straightforward — and mission-critical! Suppose the chassis suffers a pure delay $t_d = k_d \Delta t$ (e.g., $k_d = 6$ steps at $\Delta t = 0.03\text{ s}$, matching $t_d = 0.18\text{ s}$). If MPC initializes its QP at the *stale* measured state $\mathbf{x}(t)$ instead of accounting for the $k_d$ commands already in flight in the ROS 2 / Create3 buffer, the optimizer double-counts its own previous steering actions and oscillates right off the track!
+
+The remedy is our exact **HW2 `delay_compensated_state_predictor`**:
+
+$$\hat{\mathbf{x}}(t + t_d) = \operatorname{Rollout}_{\mathrm{RK4}}\!\Bigl(\mathbf{x}_{\mathrm{meas}}(t),\; \underbrace{[\mathbf{u}_{t-k_d},\, \dots,\, \mathbf{u}_{t-1}]}_{\text{commands already in flight}}\Bigr)$$
+
+Then solve the condensed quadratic program (QP) subject to hard magnitude bounds $|u_j| \le u_{\max}$ and slew-rate limits $|u_j - u_{j-1}| \le \alpha_{\max}\Delta t$:
+
+$$\min_{\mathbf{u}_{0:H-1}} \sum_{j=0}^{H-1} \Bigl(w_y (y_{j+1} - y^{\mathrm{ref}}_{j+1})^2 + w_\psi (\psi_{j+1} - \psi^{\mathrm{ref}}_{j+1})^2 + w_u u_j^2 + w_{\Delta u}(u_j - u_{j-1})^2\Bigr)$$
+
+### 3.1 Experiment 2: High-Speed Chicane Tracking MPC — With vs. Without `0.18 s` Delay Compensation
+
+```{python}
+#| label: fig-mpc-delay-comp
+#| fig-cap: "Closed-loop receding-horizon MPC tracking a rapid double-lane-change chicane under 0.18 s pure actuator delay (k_d = 6 steps at dt = 0.03 s), |ω| ≤ 3.2 rad/s, and slew limit |dω/dt| ≤ 14 rad/s²: (a) lateral path tracking comparing uncompensated versus delay-compensated MPC; (b) tracking error magnitude; (c) commanded angular velocity and applied delayed input slew profile."
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.optimize import minimize
+
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=9.8)
+
+dt_m = 0.03
+v_m = 1.6
+k_d = 6  # 6 * 0.03 s = 0.18 s pure actuator delay
+H_m = 16
+steps_m = 160
+t_m = np.arange(steps_m) * dt_m
+w_max_m = 3.2
+du_max_m = 14.0 * dt_m
+
+
+def ref_y(t):
+    return 0.85 * (1.0 / (1.0 + np.exp(-6.0 * (t - 0.9)))) - 0.85 * (1.0 / (1.0 + np.exp(-6.0 * (t - 2.3))))
+
+
+def ref_dy(t):
+    e1 = np.exp(-6.0 * (t - 0.9))
+    e2 = np.exp(-6.0 * (t - 2.3))
+    return 0.85 * 6.0 * e1 / (1.0 + e1)**2 - 0.85 * 6.0 * e2 / (1.0 + e2)**2
+
+
+def solve_mpc_qp(y0, psi0, u_prev, t_now):
+    y_ref = np.array([ref_y(t_now + (k + 1) * dt_m) for k in range(H_m)])
+    psi_ref = np.array([np.arctan2(ref_dy(t_now + (k + 1) * dt_m), v_m) for k in range(H_m)])
+    Sy = np.zeros((H_m, H_m))
+    Sp = np.zeros((H_m, H_m))
+    fx_y = np.zeros(H_m)
+    fx_p = np.zeros(H_m)
+    for k in range(H_m):
+        fx_y[k] = y0 + (k + 1) * dt_m * v_m * psi0
+        fx_p[k] = psi0
+        for j in range(k + 1):
+            Sp[k, j] = dt_m
+            if j < k:
+                Sy[k, j] = (k - j) * dt_m**2 * v_m
+    wy, wp, wu, wdu = 260.0, 4.0, 0.04, 0.25
+    D = np.eye(H_m) - np.eye(H_m, k=-1)
+    d0 = np.zeros(H_m)
+    d0[0] = u_prev
+    Q_qp = wy * (Sy.T @ Sy) + wp * (Sp.T @ Sp) + wu * np.eye(H_m) + wdu * (D.T @ D)
+    c_qp = wy * (Sy.T @ (fx_y - y_ref)) + wp * (Sp.T @ (fx_p - psi_ref)) - wdu * (D.T @ d0)
+    res = minimize(
+        lambda u: 0.5 * u @ Q_qp @ u + c_qp @ u,
+        np.full(H_m, u_prev),
+        jac=lambda u: Q_qp @ u + c_qp,
+        bounds=[(-w_max_m, w_max_m)] * H_m,
+        method="L-BFGS-B",
+    )
+    u0 = float(np.clip(res.x[0], u_prev - du_max_m, u_prev + du_max_m))
+    return float(np.clip(u0, -w_max_m, w_max_m))
+
+
+def run_mpc(compensate: bool):
+    y, psi = 0.0, 0.0
+    buf = [0.0] * k_d
+    u_prev = 0.0
+    ys, us_cmd, us_app = [], [], []
+    for k in range(steps_m):
+        t = k * dt_m
+        if compensate:
+            yp, psip = y, psi
+            for uq in buf:
+                yp += dt_m * v_m * psip
+                psip += dt_m * uq
+            u_cmd = solve_mpc_qp(yp, psip, u_prev, t + k_d * dt_m)
+        else:
+            u_cmd = solve_mpc_qp(y, psi, u_prev, t)
+        u_prev = u_cmd
+        buf.append(u_cmd)
+        u_app = buf.pop(0)
+        ys.append(y)
+        us_cmd.append(u_cmd)
+        us_app.append(u_app)
+        y += dt_m * v_m * psi
+        psi += dt_m * u_app
+    return np.array(ys), np.array(us_cmd), np.array(us_app)
+
+
+y_bad, u_bad_cmd, u_bad_app = run_mpc(False)
+y_ok, u_ok_cmd, u_ok_app = run_mpc(True)
+yr = ref_y(t_m)
+s_x = v_m * t_m
+
+rmse_bad = float(np.sqrt(np.mean((y_bad - yr)**2)))
+rmse_ok = float(np.sqrt(np.mean((y_ok - yr)**2)))
+
+fig, axes = plt.subplots(1, 3, figsize=(14.4, 4.4))
+
+# Panel (a): Chicane path tracking
+ax = axes[0]
+ax.plot(s_x, yr, color=PALETTE["dark"], ls="--", lw=1.8, label="Reference Chicane")
+ax.plot(s_x, y_bad, color=PALETTE["red"], lw=1.9, alpha=0.9, label=f"No Delay Comp (RMSE={rmse_bad:.3f} m)")
+ax.plot(s_x, y_ok, color=PALETTE["teal"], lw=2.1, label=f"Delay Comp ON (RMSE={rmse_ok:.4f} m)")
+ax.set_xlabel("Longitudinal Distance $x$ (m)")
+ax.set_ylabel("Lateral Position $y$ (m)")
+ax.set_ylim(-1.6, 2.7)
+ax.set_title("(a) Chicane Tracking Under 0.18 s Delay")
+ax.legend(fontsize=7.6, loc="upper left")
+
+# Panel (b): Tracking error
+ax = axes[1]
+ax.plot(t_m, y_bad - yr, color=PALETTE["red"], lw=1.9, label="Uncompensated Error")
+ax.plot(t_m, y_ok - yr, color=PALETTE["teal"], lw=2.1, label="Compensated Error")
+ax.axhline(0.0, color=PALETTE["slate"], ls=":", lw=0.9)
+ax.set_xlabel("Time $t$ (s)")
+ax.set_ylabel("Lateral Error $y - y_{\\mathrm{ref}}$ (m)")
+ax.set_title("(b) Closed-Loop Lateral Error")
+ax.legend(fontsize=7.8, loc="upper left")
+
+# Panel (c): Control saturation & slew-rate
+ax = axes[2]
+ax.plot(t_m, u_bad_cmd, color=PALETTE["red"], ls="--", lw=1.5, alpha=0.8, label="Uncomp Command")
+ax.plot(t_m, u_ok_cmd, color=PALETTE["blue"], lw=1.8, label="Comp Command u(t)")
+ax.plot(t_m, u_ok_app, color=PALETTE["teal"], ls=":", lw=1.8, label="Applied u(t - 0.18s)")
+ax.axhline(w_max_m, color=PALETTE["orange"], ls=":", lw=1.1, label=f"Limit (±{w_max_m} rad/s)")
+ax.axhline(-w_max_m, color=PALETTE["orange"], ls=":", lw=1.1)
+ax.set_xlabel("Time $t$ (s)")
+ax.set_ylabel(r"Yaw Rate Command $\omega$ (rad/s)")
+ax.set_title("(c) Actuator Command & Delayed Execution")
+ax.legend(fontsize=7.4, loc="lower left")
+
+plt.tight_layout()
+plt.show()
+
+print(f"MPC without delay compensation: RMSE = {rmse_bad:.4f} m, max|e| = {np.max(np.abs(y_bad - yr)):.4f} m")
+print(f"MPC with 0.18 s compensation  : RMSE = {rmse_ok:.4f} m, max|e| = {np.max(np.abs(y_ok - yr)):.4f} m")
+```
+
+Without compensation, the delayed feedback destabilizes completely (`RMSE ≈ 0.97 m`); adding the 6-step forward predictor slashes error by **over 180×** to `0.0053 m`!
+
+---
+
+## 4. Sampling-Based MPPI: Bridging `ApexPINN` `jax.vmap + lax.scan` to 50 Hz Control
+
+Both Direct Collocation and iLQR require smooth gradients of costs and dynamics. What happens when your cost function contains **hard obstacle indicator cliffs, discrete occupancy grids / ESDF maps, discontinuous tire-slip limits, or non-differentiable game rules**? **MPPI (Model Predictive Path Integral)** drops derivatives altogether and solves stochastic optimal control via parallel Monte Carlo importance sampling.
+
+### 4.1 Free-Energy Importance-Sampling Derivation
+
+<details class="derivation-details">
+<summary>Expand full derivation: KL-divergence / free-energy MPPI update and numerical stabilization</summary>
+<div class="derivation-body">
+
+Let $\mathbf{U} = \{\mathbf{u}_0, \dots, \mathbf{u}_{H-1}\}$ be a control sequence perturbed by zero-mean Gaussian exploration noise $\boldsymbol{\epsilon}_t \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ around the nominal sequence $\bar{\mathbf{U}}$. Define the path cost $J(\mathbf{U}) = \Phi(\mathbf{x}_H) + \sum_{t=0}^{H-1} c(\mathbf{x}_t)$.
+
+By the **exponential change-of-measure (Jensen / Donsker-Varadhan free energy)** identity, minimizing the expected cost plus KL divergence $\lambda\,\mathrm{KL}(q \,\|\, p_{\bar{\mathbf{U}}})$ over candidate control distributions $q$ yields the exact optimal Gibbs distribution:
+
+$$q^*(\mathbf{U}) = \frac{1}{\eta}\,\exp\!\left(-\frac{J(\mathbf{U})}{\lambda}\right)\,p_{\bar{\mathbf{U}}}(\mathbf{U}), \qquad \eta = \mathbb{E}_{p_{\bar{\mathbf{U}}}}\!\left[\exp\!\left(-\frac{J(\mathbf{U})}{\lambda}\right)\right]$$
+
+where **temperature $\lambda > 0$** controls greediness:
+- As $\lambda \to 0^+$, weights collapse onto the single lowest-cost trajectory (argmax / greedy elite selection, noisier between ticks).
+- As $\lambda \to \infty$, weights approach uniform $1/K$ (averaging washes out obstacle avoidance).
+
+Drawing $K$ i.i.d. rollouts $\mathbf{U}^{(k)} = \bar{\mathbf{U}} + \boldsymbol{\epsilon}^{(k)}$ and applying **min-cost shift stabilization** (subtracting $J_{\min} = \min_k J^{(k)}$ cancels identically in numerator and denominator!):
+
+$$w_k = \frac{\exp\!\left(-\dfrac{J^{(k)} - J_{\min}}{\lambda}\right)}{\sum_{j=1}^{K} \exp\!\left(-\dfrac{J^{(j)} - J_{\min}}{\lambda}\right)}, \qquad \bar{\mathbf{U}}^{\mathrm{new}} = \bar{\mathbf{U}} + \sum_{k=1}^{K} w_k\,\boldsymbol{\epsilon}^{(k)}$$
+
+**Why is subtracting $J_{\min}$ mandatory?** Suppose every rollout carries a $+10^6$ obstacle/baseline offset. Evaluating raw `np.exp(-1e6 / 0.5)` underflows identically to `0.0` in IEEE-754 float64, turning `w / sum(w)` into `0 / 0 = NaN` and crashing the controller immediately — a failure mode explicitly tested by `test_mppi_control_step_huge_cost_stability` in **HW2**!
+
+</div>
+</details>
+
+### 4.2 Conceptual Bridge: Your `ApexPINN` `simulator.py` IS Already an MPPI Engine!
+
+| `ApexPINN` `simulator.py` (JAX / GPU) | 50 Hz Closed-Loop Robotics MPPI |
+| :--- | :--- |
+| `eps = jax.random.normal(key, (K, H, m)) * sigma` | Batch of $K$ candidate steering/throttle perturbations |
+| `jax.lax.scan(step_fn, x0, u_seq)` | Roll out nonlinear vehicle + tire dynamics across horizon $H$ |
+| `jax.vmap(rollout_fn)(u_nom + eps)` | Evaluate **500–2000 rollouts simultaneously** in `< 2 ms` on GPU |
+| Track laptime + tire wear + track-limit penalties | Goal distance + ESDF obstacle collision cliff + control smoothness |
+| Post-processing trajectory ensemble diagnostics | Importance weights $w_k \propto \exp(-(J_k - J_{\min})/\lambda)$ |
+| Apply optimal strategy segment | Execute `u_new[0]`, shift `u_nom` left by 1 step, repeat at 50 Hz |
+
+### 4.3 Interactive Sandbox: Live 80-Rollout MPPI Sampling Fan & Obstacle Playground
+
+**Click and drag the red obstacle** straight into the robot's path! Adjust **temperature $\lambda$** (lower = sharper elite trajectory; higher = softer averaged fan), **noise $\sigma$**, and **horizon $H$** to watch the 80-rollout weighted sampling fan bend around the obstacle in real time.
+
+```{=html}
+<div class="interactive-lab" id="lab-mppi-playground">
+  <div class="interactive-lab-title">
+    <span>Interactive Lab 04 · Live 80-Rollout MPPI Obstacle Avoidance Playground</span>
+    <span style="font-size:0.78rem;font-weight:500;color:var(--text-muted);">Drag obstacle on canvas! · Zero-CDN</span>
+  </div>
+  <div class="interactive-lab-desc">
+    Each animation frame samples $K = 80$ steering-rate perturbation sequences around the receding nominal trajectory. Faint curves show low-weight rollouts; bright cyan curves indicate high-weight elites; the thick blue curve is the weighted MPPI mean. <strong>Click &amp; drag the red obstacle</strong> to test real-time non-differentiable avoidance.
+  </div>
+  <div class="lab-controls">
+    <label>Temp $\lambda$: <input type="range" id="mp-lam" min="0.2" max="10.0" step="0.2" value="1.6"><span id="mp-lam-val">1.6</span></label>
+    <label>Noise $\sigma$: <input type="range" id="mp-sig" min="0.3" max="2.5" step="0.1" value="1.2"><span id="mp-sig-val">1.2</span></label>
+    <label>Horizon $H$: <input type="range" id="mp-hor" min="10" max="38" step="2" value="26"><span id="mp-hor-val">26</span></label>
+    <button type="button" id="mp-reset">Reset Robot</button>
+    <button type="button" id="mp-obs" class="lab-btn-secondary">Center Obstacle</button>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="mp-canvas" width="840" height="360" style="cursor:grab;touch-action:none;"></canvas>
+  </div>
+  <div class="lab-metrics">
+    <span>Effective Sample Size (ESS): <strong id="mp-ess">--</strong> / 80</span>
+    <span>Min Rollout Cost: <strong id="mp-jmin">--</strong></span>
+    <span>Dist to Obstacle: <strong id="mp-dist">--</strong></span>
+    <span>Goal Distance: <strong id="mp-goal">--</strong></span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById("mp-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const lamEl = document.getElementById("mp-lam");
+  const sigEl = document.getElementById("mp-sig");
+  const horEl = document.getElementById("mp-hor");
+  const resetBtn = document.getElementById("mp-reset");
+  const obsBtn = document.getElementById("mp-obs");
+
+  const lamVal = document.getElementById("mp-lam-val");
+  const sigVal = document.getElementById("mp-sig-val");
+  const horVal = document.getElementById("mp-hor-val");
+  const essEl = document.getElementById("mp-ess");
+  const jminEl = document.getElementById("mp-jmin");
+  const distEl = document.getElementById("mp-dist");
+  const goalEl = document.getElementById("mp-goal");
+
+  const K = 80;
+  const DT = 0.08;
+  const V = 1.45;
+  const W_MAX = 2.6;
+  const GOAL = { x: 740, y: 180 };
+  const SCALE = 85; // pixels per meter
+
+  let robot = { x: 85, y: 180, th: 0.0 };
+  let obs = { x: 400, y: 175, r: 50 };
+  let uNom = new Float64Array(40);
+  let trail = [];
+  let dragging = false;
+  let theme = {};
+
+  function readTheme() {
+    const dark = document.body.classList.contains("quarto-dark") ||
+      (!document.body.classList.contains("quarto-light") &&
+       window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    theme = dark ? {
+      bg: "#0f172a", grid: "#1e293b", text: "#e2e8f0", muted: "#94a3b8",
+      car: "#60a5fa", fanLow: "148,163,184", fanHigh: "45,212,191",
+      nom: "#93c5fd", obs: "#f87171", obsFill: "rgba(248,113,113,0.22)", goal: "#4ade80"
+    } : {
+      bg: "#ffffff", grid: "#f1f5f9", text: "#0f172a", muted: "#475569",
+      car: "#2563eb", fanLow: "148,163,184", fanHigh: "13,148,136",
+      nom: "#2563eb", obs: "#dc2626", obsFill: "rgba(220,38,38,0.18)", goal: "#16a34a"
+    };
+  }
+
+  function randn() {
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    while (v === 0) v = Math.random();
+    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+  }
+
+  function resetRobot() {
+    robot = { x: 85, y: 180, th: 0.0 };
+    uNom.fill(0.0);
+    trail = [{ x: robot.x, y: robot.y }];
+  }
+
+  function syncLabels() {
+    lamVal.textContent = parseFloat(lamEl.value).toFixed(1);
+    sigVal.textContent = parseFloat(sigEl.value).toFixed(1);
+    horVal.textContent = horEl.value;
+  }
+
+  function pointerToCanvas(evt) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (evt.clientX - rect.left) * (canvas.width / rect.width),
+      y: (evt.clientY - rect.top) * (canvas.height / rect.height),
+    };
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    const p = pointerToCanvas(e);
+    if (Math.hypot(p.x - obs.x, p.y - obs.y) <= obs.r + 18) {
+      dragging = true;
+      canvas.setPointerCapture(e.pointerId);
+      canvas.style.cursor = "grabbing";
+    } else {
+      obs.x = Math.max(obs.r + 20, Math.min(canvas.width - obs.r - 20, p.x));
+      obs.y = Math.max(obs.r + 20, Math.min(canvas.height - obs.r - 20, p.y));
+    }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const p = pointerToCanvas(e);
+    obs.x = Math.max(obs.r + 20, Math.min(canvas.width - obs.r - 20, p.x));
+    obs.y = Math.max(obs.r + 20, Math.min(canvas.height - obs.r - 20, p.y));
+  });
+  canvas.addEventListener("pointerup", () => { dragging = false; canvas.style.cursor = "grab"; });
+  canvas.addEventListener("pointercancel", () => { dragging = false; canvas.style.cursor = "grab"; });
+
+  function stepMPPIAndDraw() {
+    const lam = parseFloat(lamEl.value);
+    const sig = parseFloat(sigEl.value);
+    const H = parseInt(horEl.value, 10);
+
+    const costs = new Float64Array(K);
+    const epsAll = new Array(K);
+    const trajs = new Array(K);
+    let jMin = Infinity;
+
+    for (let k = 0; k < K; k++) {
+      let x = robot.x, y = robot.y, th = robot.th;
+      const eps = new Float64Array(H);
+      const pts = new Array(H + 1);
+      pts[0] = [x, y];
+      let cost = 0.0;
+      for (let t = 0; t < H; t++) {
+        const e = randn() * sig;
+        eps[t] = e;
+        const u = Math.max(-W_MAX, Math.min(W_MAX, uNom[t] + e));
+        const thm = th + 0.5 * DT * u;
+        x += DT * V * SCALE * Math.cos(thm);
+        y += DT * V * SCALE * Math.sin(thm);
+        th += DT * u;
+        pts[t + 1] = [x, y];
+
+        const dg = Math.hypot(x - GOAL.x, y - GOAL.y) / SCALE;
+        const dobs = (Math.hypot(x - obs.x, y - obs.y) - obs.r) / SCALE;
+        cost += 0.35 * dg * dg + 0.06 * u * u;
+        if (dobs < 0.0) cost += 140.0 + 60.0 * (-dobs);
+        else if (dobs < 0.32) cost += 16.0 * (0.32 - dobs) * (0.32 - dobs);
+        if (y < 24 || y > canvas.height - 24) cost += 90.0;
+      }
+      const dgEnd = Math.hypot(x - GOAL.x, y - GOAL.y) / SCALE;
+      cost += 4.5 * dgEnd * dgEnd;
+      costs[k] = cost;
+      epsAll[k] = eps;
+      trajs[k] = pts;
+      if (cost < jMin) jMin = cost;
+    }
+
+    // Min-cost stabilized MPPI importance weights
+    const w = new Float64Array(K);
+    let wSum = 0.0;
+    for (let k = 0; k < K; k++) {
+      w[k] = Math.exp(-(costs[k] - jMin) / lam);
+      wSum += w[k];
+    }
+    let wSqSum = 0.0;
+    let wMax = 0.0;
+    for (let k = 0; k < K; k++) {
+      w[k] /= (wSum || 1.0);
+      wSqSum += w[k] * w[k];
+      if (w[k] > wMax) wMax = w[k];
+    }
+    const ess = 1.0 / (wSqSum || 1.0);
+
+    // Update nominal control sequence
+    for (let t = 0; t < H; t++) {
+      let delta = 0.0;
+      for (let k = 0; k < K; k++) delta += w[k] * epsAll[k][t];
+      uNom[t] = Math.max(-W_MAX, Math.min(W_MAX, uNom[t] + delta));
+    }
+
+    // Compute mean trajectory for display
+    const meanPts = new Array(H + 1);
+    let mx = robot.x, my = robot.y, mth = robot.th;
+    meanPts[0] = [mx, my];
+    for (let t = 0; t < H; t++) {
+      const u = uNom[t];
+      const thm = mth + 0.5 * DT * u;
+      mx += DT * V * SCALE * Math.cos(thm);
+      my += DT * V * SCALE * Math.sin(thm);
+      mth += DT * u;
+      meanPts[t + 1] = [mx, my];
+    }
+
+    // Apply first control step (slowed visually for smooth interaction)
+    const simStep = DT * 0.42;
+    const uApply = uNom[0];
+    robot.x += simStep * V * SCALE * Math.cos(robot.th + 0.5 * simStep * uApply);
+    robot.y += simStep * V * SCALE * Math.sin(robot.th + 0.5 * simStep * uApply);
+    robot.th += simStep * uApply;
+    trail.push({ x: robot.x, y: robot.y });
+    if (trail.length > 260) trail.shift();
+
+    // Shift nominal sequence slightly
+    if (Math.random() < 0.42) {
+      for (let t = 0; t < H - 1; t++) uNom[t] = uNom[t + 1];
+      uNom[H - 1] = 0.0;
+    }
+
+    // Auto-loop when reaching goal
+    const dGoalM = Math.hypot(robot.x - GOAL.x, robot.y - GOAL.y) / SCALE;
+    if (dGoalM < 0.25 || robot.x > canvas.width - 15) resetRobot();
+
+    // --- Render ---
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle grid
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 1;
+    for (let gx = 40; gx < canvas.width; gx += 40) {
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, canvas.height); ctx.stroke();
+    }
+    for (let gy = 40; gy < canvas.height; gy += 40) {
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(canvas.width, gy); ctx.stroke();
+    }
+
+    // Draw 80 rollout fan curves colored by normalized weight
+    for (let k = 0; k < K; k++) {
+      const wn = wMax > 0 ? w[k] / wMax : 0;
+      const pts = trajs[k];
+      if (wn > 0.22) {
+        ctx.strokeStyle = `rgba(${theme.fanHigh},${0.18 + 0.72 * wn})`;
+        ctx.lineWidth = 1.0 + 1.5 * wn;
+      } else {
+        ctx.strokeStyle = `rgba(${theme.fanLow},${0.14 + 0.22 * wn})`;
+        ctx.lineWidth = 0.9;
+      }
+      ctx.beginPath();
+      for (let t = 0; t < pts.length; t++) {
+        if (t === 0) ctx.moveTo(pts[t][0], pts[t][1]);
+        else ctx.lineTo(pts[t][0], pts[t][1]);
+      }
+      ctx.stroke();
+    }
+
+    // Past trail
+    if (trail.length > 1) {
+      ctx.strokeStyle = theme.muted;
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      trail.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Nominal MPPI trajectory
+    ctx.strokeStyle = theme.nom;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    meanPts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
+    ctx.stroke();
+
+    // Obstacle
+    ctx.fillStyle = theme.obsFill;
+    ctx.strokeStyle = theme.obs;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(obs.x, obs.y, obs.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = theme.obs;
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("DRAG ME", obs.x, obs.y + 4);
+    ctx.textAlign = "left";
+
+    // Goal
+    ctx.fillStyle = theme.goal;
+    ctx.beginPath();
+    ctx.arc(GOAL.x, GOAL.y, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = theme.text;
+    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText("GOAL", GOAL.x - 16, GOAL.y - 20);
+
+    // Robot
+    ctx.save();
+    ctx.translate(robot.x, robot.y);
+    ctx.rotate(robot.th);
+    ctx.fillStyle = theme.car;
+    ctx.beginPath();
+    ctx.roundRect(-14, -9, 28, 18, 5);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.moveTo(11, 0); ctx.lineTo(3, -5); ctx.lineTo(3, 5); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    const dObsM = (Math.hypot(robot.x - obs.x, robot.y - obs.y) - obs.r) / SCALE;
+    essEl.textContent = ess.toFixed(1);
+    jminEl.textContent = jMin.toFixed(2);
+    distEl.textContent = `${dObsM.toFixed(2)} m`;
+    goalEl.textContent = `${dGoalM.toFixed(2)} m`;
+  }
+
+  function loop() {
+    stepMPPIAndDraw();
+    requestAnimationFrame(loop);
+  }
+
+  [lamEl, sigEl, horEl].forEach(el => el.addEventListener("input", syncLabels));
+  resetBtn.addEventListener("click", resetRobot);
+  obsBtn.addEventListener("click", () => { obs.x = 400; obs.y = 175; });
+
+  const obsMut = new MutationObserver(readTheme);
+  obsMut.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
+  readTheme();
+  syncLabels();
+  resetRobot();
+  loop();
+})();
+</script>
+```
+
+---
+
+## 5. Non-Smooth Contact Dynamics and Coulomb Friction Complementarity (LCP)
+
+Up to this point, every ODE had smooth vector fields. The moment a legged robot's foot strikes concrete or a gripper pinches a box, velocity jumps discontinuously while contact forces turn on and off instantaneously. Attempting to fake rigid contact with ultra-stiff penalty springs ($F = -k\phi - c\dot{\phi}$ with $k = 10^6$) forces tiny sub-microsecond steps and explodes under Explicit Euler. Modern engines (**MuJoCo / MJX, Drake, Bullet**) solve **complementarity contact problems** directly!
+
+### 5.1 Signorini Normal Complementarity and the Coulomb Friction Cone
+
+Let $\phi(\mathbf{q})$ denote the signed normal gap between a body and the floor, $\gamma_n \ge 0$ the normal contact impulse over a time step $h$, and $\gamma_t$ the tangential friction impulse. Rigid unilateral contact obeys the **Linear Complementarity Problem (LCP)** (Signorini condition):
+
+$$\phi(\mathbf{q}) \ge 0, \qquad \gamma_n \ge 0, \qquad \phi(\mathbf{q}) \cdot \gamma_n = 0$$
+
+Read that product aloud: **either** there is a positive air gap ($\phi > 0$) and zero force ($\gamma_n = 0$), **or** the bodies touch ($\phi = 0$) and push without pulling ($\gamma_n \ge 0$) — *never* both positive at once, and *never* tensile glue!
+
+Along the tangent plane, Coulomb friction constrains the tangential impulse inside the **friction cone** parameterized by coefficient $\mu > 0$, obeying a maximum-dissipation principle:
+
+$$|\gamma_t| \le \mu\,\gamma_n, \qquad \begin{cases} v_t = 0 \implies |\gamma_t| \le \mu\gamma_n & \text{(\textbf{Stick})} \\ v_t > 0 \implies \gamma_t = -\mu\gamma_n & \text{(\textbf{Positive Slip})} \\ v_t < 0 \implies \gamma_t = +\mu\gamma_n & \text{(\textbf{Negative Slip})} \end{cases}$$
+
+For a single 2D sliding/bouncing block integrated with Moreau's velocity-level time-stepping scheme, the impulse update reduces to two exact closed-form projections:
+
+1. Compute unconstrained velocity prediction: $v_y^{\mathrm{free}} = v_y - g\Delta t$, $v_x^{\mathrm{free}} = v_x + (F_{\mathrm{ext}}/m)\Delta t$.
+2. If $y + \Delta t\,v_y^{\mathrm{free}} \le 0$: apply normal restitution impulse $\gamma_n = \max\!\bigl(0,\, m(v_{\mathrm{target}} - v_y^{\mathrm{free}})\bigr)$, then **project the zero-slip impulse onto the Coulomb cone**:
+   $$\gamma_t = \operatorname{clip}\!\bigl(-m\,v_x^{\mathrm{free}},\; -\mu\,\gamma_n,\; +\mu\,\gamma_n\bigr)$$
+
+### 5.2 Experiment 3: Bouncing Block with Coulomb Stick-Slip Transitions
+
+Drop a $1\text{ kg}$ block from $y_0 = 1.0\text{ m}$ with initial horizontal velocity $v_{x,0} = 2.2\text{ m/s}$, restitution $e = 0.55$, and friction $\mu = 0.45$. After bouncing to rest, apply an oscillating lateral push $F_{\mathrm{ext}}(t) = 6.2 \sin(2\pi \cdot 0.55(t - 1.7))\text{ N}$ whose peak ($6.2\text{ N}$) deliberately exceeds the static friction ceiling $\mu m g = 4.41\text{ N}$ so the block cycles cleanly between **stick** and **slip**!
+
+```{python}
+#| label: fig-contact-stick-slip
+#| fig-cap: "Non-smooth rigid contact with Moreau time-stepping LCP and Coulomb friction cone (m = 1 kg, μ = 0.45, e = 0.55): (a) normal gap height φ(q) ≥ 0 and discrete normal impulse spikes during bouncing; (b) tangential velocity v_x showing sliding deceleration, zero-velocity stick plateaus, and periodic breakaway slip under an oscillating push; (c) tangential friction force f_t riding tightly inside the ±μN Coulomb friction cone."
+import numpy as np
+import matplotlib.pyplot as plt
+
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=9.8)
+
+m_blk = 1.0
+g_blk = 9.81
+mu_blk = 0.45
+e_rest = 0.55
+dt_c = 0.004
+T_c = 4.6
+n_c = int(T_c / dt_c)
+t_c = np.arange(n_c) * dt_c
+
+x, y, vx, vy = 0.0, 1.0, 2.2, 0.0
+ys, vxs, fns, fts, fexts = [], [], [], [], []
+in_contact_prev = False
+impact_count = 0
+
+for k in range(n_c):
+    tk = t_c[k]
+    f_ext = 6.2 * np.sin(2.0 * np.pi * 0.55 * (tk - 1.7)) if tk >= 1.7 else 0.0
+
+    vx_free = vx + dt_c * (f_ext / m_blk)
+    vy_free = vy - dt_c * g_blk
+    y_free = y + dt_c * vy_free
+
+    if y_free <= 0.0:
+        v_tgt = -e_rest * vy if vy < -0.20 else 0.0
+        jn = max(0.0, m_blk * (v_tgt - vy_free))
+        vy_new = vy_free + jn / m_blk
+        # Coulomb friction cone projection (exact 1D LCP)
+        jt = float(np.clip(-m_blk * vx_free, -mu_blk * jn, mu_blk * jn))
+        vx_new = vx_free + jt / m_blk
+        fn, ft = jn / dt_c, jt / dt_c
+        y_new = 0.0
+        if not in_contact_prev and jn > 0.2:
+            impact_count += 1
+        in_contact_prev = True
+    else:
+        fn, ft = 0.0, 0.0
+        vx_new, vy_new = vx_free, vy_free
+        y_new = y_free
+        in_contact_prev = False
+
+    ys.append(y_new)
+    vxs.append(vx_new)
+    fns.append(fn)
+    fts.append(ft)
+    fexts.append(f_ext)
+    x += dt_c * vx_new
+    y, vx, vy = y_new, vx_new, vy_new
+
+ys, vxs, fns, fts, fexts = map(np.array, (ys, vxs, fns, fts, fexts))
+stick_mask = (ys <= 1e-6) & (np.abs(vxs) < 1e-3)
+compl_max = float(np.max(ys * fns))
+
+fig, axes = plt.subplots(1, 3, figsize=(14.4, 4.35))
+
+# Panel (a): Gap & normal contact impulse
+ax = axes[0]
+ax.plot(t_c, ys, color=PALETTE["blue"], lw=2.0, label=r"Normal Gap $\phi(q) = y$ (m)")
+ax.set_xlabel("Time $t$ (s)")
+ax.set_ylabel("Height / Gap (m)", color=PALETTE["blue"])
+ax.tick_params(axis="y", labelcolor=PALETTE["blue"])
+ax2 = ax.twinx()
+ax2.plot(t_c, fns, color=PALETTE["orange"], lw=1.2, alpha=0.8, label=r"Normal Force $N = \gamma_n/\Delta t$ (N)")
+ax2.set_ylabel("Normal Force (N)", color=PALETTE["orange"])
+ax2.tick_params(axis="y", labelcolor=PALETTE["orange"])
+ax2.spines["top"].set_visible(False)
+ax.set_title(f"(a) Gap & Impacts ({impact_count} Bounces)")
+ax.set_ylim(-0.05, 1.12)
+ax2.set_ylim(0, 120)  # highlight settled weight & bounce spikes clearly
+
+# Panel (b): Tangential velocity showing stick-slip transitions
+ax = axes[1]
+ax.fill_between(t_c, -1.6, 2.5, where=stick_mask, color=PALETTE["teal"], alpha=0.14, label="Stick Phase (vx = 0)")
+ax.plot(t_c, vxs, color=PALETTE["dark"], lw=2.0, label="Tangential Velocity $v_x$")
+ax.axhline(0.0, color=PALETTE["slate"], ls=":", lw=0.9)
+ax.set_xlabel("Time $t$ (s)")
+ax.set_ylabel("Velocity $v_x$ (m/s)")
+ax.set_ylim(-1.2, 2.4)
+ax.set_title("(b) Coulomb Stick-Slip Velocity Plateaus")
+ax.legend(fontsize=7.8, loc="upper right")
+
+# Panel (c): Friction cone ±mu*N during forced oscillation window (1.6..4.6 s)
+ax = axes[2]
+mw = t_c >= 1.5
+cone = mu_blk * fns[mw]
+ax.fill_between(t_c[mw], -cone, cone, color=PALETTE["gray"], alpha=0.22, label=r"Friction Cone $\pm\mu N$")
+ax.plot(t_c[mw], fexts[mw], color=PALETTE["orange"], ls="--", lw=1.5, label=r"External Push $F_{\mathrm{ext}}$")
+ax.plot(t_c[mw], fts[mw], color=PALETTE["purple"], lw=2.0, label=r"Friction $f_t = \gamma_t/\Delta t$")
+ax.set_xlabel("Time $t$ (s)")
+ax.set_ylabel("Horizontal Force (N)")
+ax.set_ylim(-7.2, 7.2)
+ax.set_title(r"(c) Friction Strictly Bounded by $\pm\mu N$")
+ax.legend(fontsize=7.6, loc="lower left")
+
+plt.tight_layout()
+plt.show()
+
+print(f"Bounces detected: {impact_count}")
+print(f"Max complementarity violation max(phi * N): {compl_max:.3e}")
+print(f"Stick steps (y=0, |vx|<1e-3): {int(np.sum(stick_mask))} | Slip contact steps: {int(np.sum((ys<=1e-6)&(~stick_mask)))}")
+print(f"Max friction cone excess max(|ft| - mu*N): {float(np.max(np.abs(fts) - mu_blk * fns)):.3e}")
+```
+
+Look at those exact complementarity diagnostics: `max(phi * N) = 0.0` and `max(|ft| - mu*N) <= 1e-15`! In modern robotics simulators like MuJoCo/MJX, relaxing this hard LCP slightly into a smooth convex optimization yields fast, differentiable contact forces suitable for whole-body MPC and RL.
+
+---
+
+## 6. Chapter Summary and HW2 Completion
+
+1. **Direct Collocation vs. PINNs**: Hard Hermite-Simpson / trapezoidal defect constraints with KKT Lagrange multipliers avoid the ill-conditioned penalty tuning that stalled `ApexPINN`'s `M1` collocation experiment.
+2. **iLQR**: Backward Riccati passes with Levenberg-Marquardt regularization $\mu$ and backtracking line search deform nonlinear trajectories smoothly around obstacles.
+3. **Delay-Compensated MPC**: Rolling out in-flight commands before solving the constrained QP recovers crisp tracking despite the real TurtleBot4 `0.18 s` transport delay.
+4. **MPPI**: Derivative-free importance sampling mirrors `ApexPINN`'s `jax.vmap + jax.lax.scan` simulator directly; min-cost shift $J_k - J_{\min}$ guarantees zero underflow or `NaN`.
+5. **Contact LCP**: Moreau velocity-level impulses enforce non-penetration complementarity and the Coulomb friction cone cleanly through stick-slip transitions.
+
+You are now ready to finish **HW2** (`homework/hw2_p2_optimal_control/student_todo.py`) — specifically adding `mppi_control_step` alongside `rk4_step`, `solve_discrete_lqr`, and `delay_compensated_state_predictor` — and pass every check via `uv run pytest homework/hw2_p2_optimal_control/test_hw2.py`.
+
+---
+
+## 7. Chapter Quiz (5 Self-Grading Questions)
+
+```{=html}
+<fieldset class="robotics-quiz" data-quiz-id="ch04_q1">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "1. Why did `ApexPINN`'s soft-penalty collocation PINN (`M1`) struggle on `S1` parameter recovery, whereas Hermite-Simpson Direct Collocation solved with SQP reliably reaches $10^{-10}$ dynamics defect?",
+  "options": [
+    "Soft-penalty methods enforce $\\mathbf{c}(\\mathbf{z})\\to\\mathbf{0}$ only as penalty weight $\\rho\\to\\infty$, exploding Hessian conditioning; SQP introduces explicit KKT Lagrange multipliers $\\boldsymbol{\\lambda}$ that adapt automatically while keeping conditioning bounded.",
+    "Direct Collocation replaces Newton physics with a black-box MLP trained via Adam.",
+    "Soft-penalty PINNs and Direct Collocation are mathematically identical and produce identical defects.",
+    "Hermite-Simpson ignores all boundary conditions and only minimizes control energy."
+  ],
+  "answer": 0,
+  "summary": "Penalty weight tuning forces a tradeoff between feasibility and conditioning; KKT dual variables achieve tight feasibility directly.",
+  "explanations": [
+    "Correct. SQP/IPOPT solve the coupled Newton-KKT system with exact block-bidiagonal constraint Jacobians.",
+    "The opposite is true: Direct Collocation enforces analytical dynamics ODE defects as hard equalities.",
+    "Penalties yield ρ·c ≈ λ*, whereas KKT enforces c = 0 explicitly.",
+    "Both initial and terminal boundary conditions enter Direct Collocation as hard equality constraints."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch04_q2">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "2. In the iLQR backward pass, what are the roles of the feedforward vector $\\mathbf{k}_t = -\\mathbf{Q}_{uu}^{-1}\\mathbf{Q}_u$, the feedback gain $\\mathbf{K}_t = -\\mathbf{Q}_{uu}^{-1}\\mathbf{Q}_{ux}$, and the regularization $\\mu$?",
+  "options": [
+    "$\\mathbf{k}_t$ supplies the open-loop control improvement, $\\mathbf{K}_t$ stabilizes the nonlinear forward rollout around the nominal trajectory, and $\\mu$ keeps $\\mathbf{Q}_{uu}$ positive definite when cost curvature is non-convex.",
+    "$\\mathbf{k}_t$ represents the obstacle radius, while $\\mathbf{K}_t$ removes the need for a forward line search.",
+    "Setting $\\mu = 0$ guarantees $\\mathbf{Q}_{uu}$ is always strictly positive definite for any nonlinear obstacle barrier.",
+    "iLQR differs from full DDP because iLQR includes third-order derivatives of the dynamics."
+  ],
+  "answer": 0,
+  "summary": "iLQR pairs an open-loop step k_t with a local feedback policy K_t and Levenberg-Marquardt damping μ to guarantee descent.",
+  "explanations": [
+    "Correct. Every forward pass tests α·k_t + K_t·(x_new - x_nom) with backtracking line search α ∈ (0, 1].",
+    "Line search is always required in nonlinear iLQR to ensure monotonic cost decrease.",
+    "Non-convex obstacle costs often yield negative Hessian eigenvalues; μ shifts curvature back to positive definite.",
+    "Actually iLQR *omits* second-order dynamics tensors (Gauss-Newton approximation), whereas full DDP includes them."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch04_q3">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "3. When running receding-horizon MPC on a robot with $t_d = 0.18\\text{ s}$ actuator dead-time ($k_d = 6$ steps at $\\Delta t = 0.03\\text{ s}$), why does naive MPC initialized at raw $\\mathbf{x}_{\\mathrm{meas}}(t)$ weave wildly off a chicane?",
+  "options": [
+    "Because the QP solver forgets the sign of $y_{\\mathrm{ref}}$ when $k_d > 0$.",
+    "Because six already-issued steering commands are still in flight; ignoring them causes MPC to double-count corrections and apply phase-lagged commands to a state that has already moved.",
+    "Because L-BFGS-B cannot accept box constraints on steering rate.",
+    "Because pure delay reduces the prediction horizon $H$ to zero."
+  ],
+  "answer": 1,
+  "summary": "Rolling x_meas(t) forward across the in-flight queue u_{t-k_d..t-1} gives MPC the true state at which its new action will first take effect.",
+  "explanations": [
+    "Reference sign is unaffected by actuator latency.",
+    "Correct. Compensating the 6-step queue cut chicane tracking RMSE from ~0.97 m down to ~0.005 m in Experiment 2.",
+    "Box bounds are natively supported by L-BFGS-B.",
+    "The horizon H stays unchanged; it merely shifts forward to start at t + t_d."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch04_q4">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "4. Why must an MPPI controller compute importance weights as $w_k \\propto \\exp(-(J_k - J_{\\min})/\\lambda)$ instead of $\\exp(-J_k/\\lambda)$?",
+  "options": [
+    "Subtracting $J_{\\min}$ leaves the exact normalized weights mathematically unchanged while guaranteeing the best rollout has exponent $0$ ($e^0 = 1$), eliminating IEEE-754 underflow and `0/0 = NaN` crashes on large costs.",
+    "Subtracting $J_{\\min}$ makes all weights equal to $1/K$ regardless of cost.",
+    "It transforms MPPI from a sampling controller into an exact Hessian-inversion QP solver.",
+    "Without subtracting $J_{\\min}$, the random perturbations $\\boldsymbol{\\epsilon}_k$ lose zero mean."
+  ],
+  "answer": 0,
+  "summary": "The shift exp(J_min / λ) cancels out between numerator and denominator, keeping the maximum weight strictly finite.",
+  "explanations": [
+    "Correct. With a +1e6 cost offset, raw exp(-1e6 / λ) underflows to 0.0 for every sample and yields NaN after normalization.",
+    "Relative cost differences J_k - J_min remain intact, so better trajectories still dominate.",
+    "MPPI remains completely derivative-free.",
+    "Shifting J_k does not alter the sampling distribution of ε_k."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch04_q5">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "5. Under rigid unilateral contact with Signorini complementarity $\\phi \\ge 0,\\; \\gamma_n \\ge 0,\\; \\phi\\gamma_n = 0$ and Coulomb friction $|\\gamma_t| \\le \\mu\\gamma_n$, which state is **physically illegal**?",
+  "options": [
+    "Airborne flight: $\\phi = 0.2\\text{ m}$ and $\\gamma_n = 0$.",
+    "Static stick contact: $\\phi = 0$, $\\gamma_n = 0.04\\text{ N}\\cdot\\text{s}$, $v_t = 0$, and $|\\gamma_t| = 0.5\\mu\\gamma_n$.",
+    "Sliding slip contact: $\\phi = 0$, $\\gamma_n = 0.04\\text{ N}\\cdot\\text{s}$, $v_t > 0$, and $\\gamma_t = -\\mu\\gamma_n$.",
+    "Positive air gap with non-zero tensile impulse: $\\phi = 0.05\\text{ m}$ and $\\gamma_n = -0.02\\text{ N}\\cdot\\text{s}$."
+  ],
+  "answer": 3,
+  "summary": "Both γ_n < 0 (sticky glue tension) and φ·γ_n ≠ 0 (action at a distance) violate Signorini complementarity.",
+  "explanations": [
+    "Valid: positive gap with zero contact force.",
+    "Valid: inside the friction cone with zero tangential slip velocity.",
+    "Valid: on the boundary of the friction cone opposing positive slip velocity.",
+    "Correct (illegal). Unilateral rigid contact can never pull across an open air gap."
+  ]
+}
+</script>
+</fieldset>
+```

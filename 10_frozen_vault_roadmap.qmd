@@ -1,0 +1,76 @@
+# Deferred Advanced Tracks Roadmap {#sec-frozen-vault}
+
+Everything on this page sits behind a deliberate **gate**. Do not open any track below until you have worked sequentially through **P1 -> P2 -> P3 -> P4**, passed all four automated homework suites (`HW1–HW4`), and scored at least **10 / 12** on the Chapter 9 Capstone Exam.
+
+These topics are deferred not because they are unimportant, but because they are **second-order force multipliers**: tackling them *after* you can derive Lie-group Jacobians, identify actuator delays from raw bags, debug NEES/NIS consistency, and write zero-malloc `Eigen3` kernels makes you progress roughly $3\times$ faster with far less context switching.
+
+## Unfreezing Gate Checklist
+
+Confirm every box before unlocking any track:
+
+- [ ] `uv run pytest homework/hw1_p1_lie_kinematics/test_hw1.py` passes cleanly, and you can explain `SO(3)` left/right Jacobians and damped least-squares singularity behavior from memory.
+- [ ] `uv run pytest homework/hw2_p2_optimal_control/test_hw2.py` passes cleanly, and you can explain why TurtleBot4 dead time $t_d$ erodes phase margin and induces weaving.
+- [ ] `uv run pytest homework/hw3_p3_state_estimation_bag/test_hw3.py` passes cleanly, and you can interpret NEES/NIS consistency bounds on `mac_1st_floor_final`.
+- [ ] `uv run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py` passes cleanly (`C++17` + `Eigen3` + `EIGEN_RUNTIME_NO_MALLOC`).
+- [ ] Score $\ge 10/12$ on the Chapter 9 Capstone Exam.
+
+---
+
+## Track A: MIT 6.832 *Underactuated Robotics* & SOS Lyapunov Verification
+
+| Item | Details |
+| :--- | :--- |
+| **Why deferred** | Overlaps ~60% with CMU 16-745 (P2) on LQR, iLQR, Direct Collocation, and rigid contact. |
+| **Marginal value once unlocked** | Deep coverage of **underactuated machines** (Acrobot, Cart-Pole, SLIP/ZMP bipedal walking), **Sum-of-Squares (SOS) Region-of-Attraction (RoA) certificates**, and **Drake** hybrid modeling. |
+| **Bridge to `ApexPINN`** | Just as `ApexPINN` rigorously bounded parameter recovery and regime validity, SOS Lyapunov verification provides formal certificates stating *exactly which region of state space* stays stable under disturbances. |
+| **Official free textbook** | <https://underactuated.mit.edu/> |
+| **Recommended entry chapters** | Ch 3 (Acrobot & energy shaping) -> Ch 9 (Lyapunov & RoA) -> Ch 16 (SOS/SDP stability verification). |
+
+---
+
+## Track B: Barfoot Continuous-Time Gaussian Process Estimation & VIO
+
+| Item | Details |
+| :--- | :--- |
+| **Why deferred** | P3 already equips you with ES-EKF, UKF, Particle Filters, SVD/Huber ICP, and discrete Pose-Graph SLAM—enough for ~80% of mobile robotics localization roles. |
+| **Marginal value once unlocked** | When 10 Hz LiDAR or 30 Hz cameras interleave asynchronously with 200–1000 Hz IMUs, you stop interpolating timestamps ad hoc and instead model the continuous **`SE(3)` trajectory as a Gaussian Process**, querying pose and velocity analytically at any ray timestamp. |
+| **Local PDF ready** | Open `resources/books/barfoot_ser24.pdf` directly at **Part III (Continuous-Time Estimation & Variational Inference)**. |
+| **Optional historical contrast** | Thrun, Burgard & Fox *Probabilistic Robotics* (2005) solely for classical Bayes-filter notation and POMDP value iteration. |
+
+---
+
+## Track C: MuJoCo MJX GPU-Parallel Contact Physics & Sim-to-Real RL
+
+| Item | Details |
+| :--- | :--- |
+| **Why deferred** | Prevents getting sidetracked into reward-shaping heuristics before mastering analytical dynamics, integrators, and classical control baselines. |
+| **Marginal value once unlocked** | Reuses your core **JAX (`vmap` + `lax.scan` + `Diffrax`)** stack directly inside **`MuJoCo MJX`** / **`Brax`**, simulating **4,096 robots in parallel** on one consumer GPU while marrying P1 contact LCP physics, P2 domain randomization, and your `RustForge-RL` training-loop fundamentals. |
+| **Capstone experiment idea** | Inject Real-to-Sim identified dead time $t_d$, slew-rate cap $\alpha_{\max}$, and degrading friction coefficients into `MJX`, then compare zero-shot transfer of a naive policy versus a history-conditioned domain-randomized policy. |
+
+---
+
+## Track D: Full 3D ROS 2 Nav2, Gazebo & CPU-Throttled Docker HIL Benchmarking
+
+| Item | Details |
+| :--- | :--- |
+| **Why deferred** | Heavy 3D Gazebo worlds add packaging friction that distracts from core math and real-time C++ fundamentals during P1–P4. |
+| **Marginal value once unlocked** | Full production stack mastery: **Nav2 Behavior Trees -> Costmap2D -> Custom C++ MPPI Controller Plugin -> `ros2_control` -> CPU-throttled Docker (`--cpus=0.5 --memory=512m`) bag-replay HIL benchmarking**. |
+| **Portfolio deliverable** | Publish a rigorous P50/P95/P99 latency, RSS memory, and zero-malloc audit comparing Python `rclpy` vs. C++17 `rclcpp` plugins on real ROS 2 bags—echoing the benchmark discipline in `RustForge-RL` and `ApexPINN`. |
+
+---
+
+## Recommended Unfreezing Flow
+
+```mermaid
+flowchart LR
+  Gate["Pass HW1-HW4 & Ch9 Capstone (>=10/12)"] --> B["Track B: Barfoot Continuous-Time GP<br/>(2 weeks · already in local PDF)"]
+  Gate --> A["Track A: MIT 6.832 Underactuated & SOS<br/>(3 weeks · formal safety bounds)"]
+  A --> C["Track C: MuJoCo MJX + JAX Domain Rand<br/>(3 weeks · peak ApexPINN leverage)"]
+  B --> D["Track D: Nav2 / Gazebo / Docker HIL<br/>(3 weeks · full production loop)"]
+  C --> Flagship["Flagship Portfolio: Real-to-Sim-to-Control Open-Source Repo"]
+  D --> Flagship
+```
+
+::: {.bridge-note}
+**Long-term discipline**: Never unlock all four tracks at once. Unfreeze **one track at a time**, and ship **one reproducible artifact with quantitative benchmarks and honest failure diagnostics** per track—just like `ApexPINN` and `RustForge-RL`.
+:::

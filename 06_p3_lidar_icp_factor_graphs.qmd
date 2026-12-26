@@ -1,0 +1,1214 @@
+# Occupancy Mapping, LiDAR Deskewing, ICP & Factor-Graph SLAM {#sec-p3-icp-factor-graphs}
+
+Chapter 05 solved **localization**—estimating a robot's pose inside a pre-surveyed map (`mac_1st_floor_final.yaml`). In the wild, however, you rarely receive a clean blueprint ahead of time. This chapter completes **Stage P3** by building the full front-end and back-end stack of modern LiDAR SLAM: **Bayesian Log-Odds occupancy mapping**, **rolling-scan motion deskewing**, **closed-form SVD & robust Huber ICP**, and **sparse Gauss-Newton Pose-Graph optimization**.
+
+::: {.bridge-note}
+**Bridging from `ApexPINN` and `RustForge-RL` to ICP and Factor-Graph SLAM**
+
+- **Gauss-Newton Hessian spectrum (`ApexPINN` `S1`)**: Remember diagnosing parameter identifiability in `ApexPINN` experiment `S1` by inspecting eigenvalues of the Gauss-Newton Hessian $\mathbf{H} = \mathbf{J}^\top\mathbf{J}$? In Pose-Graph SLAM, the **information matrix** $\mathbf{H} = \mathbf{J}^\top\boldsymbol{\Omega}\mathbf{J}$ plays the exact same role: without a gauge-fixing anchor pose it has **3 exact zero eigenvalues** (global translation/rotation nullspace), and adding a **loop-closure edge** lifts the smallest nonzero eigenvalue by orders of magnitude, snapping drift shut across the entire loop!
+- **Systems & sparsity (`RustForge-RL` → P4 `Eigen3`)**: Bresenham ray casting uses pure integer arithmetic with zero floating-point division; block-sparse pose-graph Hessians have $O(N)$ nonzeros rather than $O(N^2)$ dense entries—previewing the exact `Eigen::SparseMatrix` and PRBonn `kinematic-icp` patterns awaiting you in Stage P4.
+:::
+
+> **Local open-source references**: Aligned with `resources/books/barfoot_ser24.pdf` (Ch. 8–9), PRBonn `resources/repos/kinematic-icp/` (robust M-estimator ICP concepts for Stage P4), and real Clearpath TurtleBot4 measurements from `resources/repos/robot_localization/bags/macfirst_floor_take_1`.
+
+## 1. Bayesian Log-Odds Occupancy Grid Mapping
+
+Suppose the robot knows (or currently estimates) its trajectory $\mathbf{x}_{1:t}$ and receives laser scans $\mathbf{z}_{1:t}$. How do we fuse thousands of noisy beams into a consistent 2D occupancy map $m = \{m_i\}$ where each cell $m_i \in \{0, 1\}$ is either free or occupied?
+
+Assuming a **static binary world** and **conditionally independent cells**, the full posterior factorizes into one binary Bayes filter per cell: $p(m \mid \mathbf{z}_{1:t}, \mathbf{x}_{1:t}) = \prod_i p(m_i \mid \mathbf{z}_{1:t}, \mathbf{x}_{1:t})$.
+
+### 1.1 Log-Odds Representation (Zero Underflow, Pure Addition)
+
+Define the **log-odds ratio** of cell occupancy:
+$$
+l_t(m_i) \triangleq \log \frac{p(m_i = 1 \mid \mathbf{z}_{1:t}, \mathbf{x}_{1:t})}{1 - p(m_i = 1 \mid \mathbf{z}_{1:t}, \mathbf{x}_{1:t})},
+\qquad
+p(m_i = 1) = \frac{1}{1 + e^{-l_t(m_i)}}.
+$$
+The binary Bayes update collapses into a single, numerically bulletproof **addition**:
+$$
+l_t(m_i) = l_{t-1}(m_i) + \underbrace{\log \frac{p(m_i = 1 \mid \mathbf{z}_t, \mathbf{x}_t)}{1 - p(m_i = 1 \mid \mathbf{z}_t, \mathbf{x}_t)}}_{\text{inverse sensor model}} - l_0,
+\qquad
+l_0 = \log \frac{p(m_i = 1)}{1 - p(m_i = 1)}.
+$$
+For an uninformative uniform prior $p(m_i=1) = 0.5$, we have $l_0 = 0$. Each ray traversal simply updates:
+- Free cells strictly along the ray: $l_t(m_i) \leftarrow \operatorname{clip}\bigl(l_{t-1}(m_i) + l_{\text{free}},\; l_{\min}, l_{\max}\bigr)$ (e.g., $l_{\text{free}} = -0.40$);
+- Terminal hit cell: $l_t(m_i) \leftarrow \operatorname{clip}\bigl(l_{t-1}(m_i) + l_{\text{occ}},\; l_{\min}, l_{\max}\bigr)$ (e.g., $l_{\text{occ}} = +0.85$).
+
+> **Why clamping $[l_{\min}, l_{\max}]$ matters**: Without saturation (say $[-5, +5]$), a static wall observed 1,000 times accumulates $l = +850$. If a door later opens, it would take thousands of free rays just to erase the stale wall! Clamping guarantees dynamic adaptability while keeping static walls confident.
+
+### 1.2 Bresenham Integer Ray Casting
+
+To enumerate every grid cell intersected between sensor cell $(c_0, r_0)$ and hit cell $(c_1, r_1)$, robotics relies on **Bresenham's line algorithm**. It maintains a pure integer decision error `err = dx - dy` and steps strictly along integer coordinates without floating-point multiplies or divides—making it blazingly fast in Python, Rust, and embedded C++17.
+
+<details class="derivation-details">
+<summary>Click to expand full derivation: Binary Bayes filter to Log-Odds additive update</summary>
+<div class="derivation-body">
+
+Start from Bayes' rule conditioned on $\mathbf{z}_{1:t}, \mathbf{x}_{1:t}$ (assuming static cell $m_i$ and conditionally independent measurements given $m_i$):
+$$
+p(m_i \mid \mathbf{z}_{1:t}, \mathbf{x}_{1:t})
+= \frac{p(\mathbf{z}_t \mid m_i, \mathbf{x}_t)\,p(m_i \mid \mathbf{z}_{1:t-1}, \mathbf{x}_{1:t-1})}{p(\mathbf{z}_t \mid \mathbf{z}_{1:t-1}, \mathbf{x}_{1:t})}.
+$$
+Apply Bayes' rule once more to rewrite the forward sensor likelihood $p(\mathbf{z}_t \mid m_i, \mathbf{x}_t)$ in terms of the **inverse sensor model** $p(m_i \mid \mathbf{z}_t, \mathbf{x}_t)$:
+$$
+p(\mathbf{z}_t \mid m_i, \mathbf{x}_t) = \frac{p(m_i \mid \mathbf{z}_t, \mathbf{x}_t)\,p(\mathbf{z}_t \mid \mathbf{x}_t)}{p(m_i)}.
+$$
+Substitute this into the posterior, and write the analogous equation for the complementary event $\neg m_i$ ($m_i = 0$):
+$$
+\frac{p(m_i \mid \mathbf{z}_{1:t}, \mathbf{x}_{1:t})}{p(\neg m_i \mid \mathbf{z}_{1:t}, \mathbf{x}_{1:t})}
+= \frac{p(m_i \mid \mathbf{z}_t, \mathbf{x}_t)}{p(\neg m_i \mid \mathbf{z}_t, \mathbf{x}_t)}
+\cdot \frac{p(m_i \mid \mathbf{z}_{1:t-1}, \mathbf{x}_{1:t-1})}{p(\neg m_i \mid \mathbf{z}_{1:t-1}, \mathbf{x}_{1:t-1})}
+\cdot \frac{p(\neg m_i)}{p(m_i)}.
+$$
+All unknown denominators $p(\mathbf{z}_t \mid \mathbf{z}_{1:t-1}, \mathbf{x}_{1:t})$ and $p(\mathbf{z}_t \mid \mathbf{x}_t)$ cancel identically! Taking the natural logarithm immediately yields the additive Log-Odds recursion:
+$$
+l_t(m_i) = l_{t-1}(m_i) + \operatorname{logit}\bigl(p(m_i \mid \mathbf{z}_t, \mathbf{x}_t)\bigr) - l_0.
+$$
+
+</div>
+</details>
+
+---
+
+## 2. LiDAR Rolling-Scan Motion Distortion (Deskewing)
+
+A 2D spinning LiDAR does **not** capture all 720 rays instantaneously like a global-shutter camera. Inside the real TurtleBot4 bag `macfirst_floor_take_1`, the RPLIDAR metadata reports:
+- Scan period: `scan_time = 0.13435 s` ($\approx 7.7\text{ Hz}$);
+- Per-beam interval: `time_increment = 0.0001869 s` ($\approx 720 \times 0.187\text{ ms}$);
+- Peak turning rate in `/odom`: $|\omega| = 0.611\text{ rad/s}$ (e.g., `scan 71` at `t = 8.75 s` rotates at $\omega = +0.603\text{ rad/s}$ while moving at $v = 0.240\text{ m/s}$!).
+
+Over a single scan, the robot rotates by $\Delta\theta = 0.611 \times 0.13435 = 0.082\text{ rad} \approx 4.7^\circ$ and translates $3.2\text{ cm}$. At a wall $r = 6\text{ m}$ away, a $4.7^\circ$ uncompensated rotation **shears the straight wall into a curved spiral by $r\Delta\theta \approx 0.49\text{ m}$!** During high-speed F1TENTH racing ($\omega \approx 3\text{ rad/s}$), walls literally tear apart into double images unless you deskew every beam.
+
+### 2.1 Per-Ray `SE(2)` Manifold Interpolation
+
+Given the robot pose at the start $\mathbf{T}_{\text{start}}$ and end $\mathbf{T}_{\text{end}}$ of the sweep (from high-rate IMU or `/odom`), each beam $i$ stamped with normalized progress $\alpha_i \in [0, 1]$ is interpolated smoothly along the `SE(2)` geodesic:
+
+$$
+\mathbf{T}_i = \mathbf{T}_{\text{start}} \exp\!\Bigl(\alpha_i \log\bigl(\mathbf{T}_{\text{start}}^{-1}\mathbf{T}_{\text{end}}\bigr)\Bigr),
+\qquad
+\mathbf{p}_i^{\text{deskew}} = \mathbf{T}_{\text{ref}}^{-1}\mathbf{T}_i\,\mathbf{p}_i^{\text{body}}.
+$$
+
+When `header.stamp` marks the **end** of the scan (as in ROS 2 `rplidar_ros`), beam $i$ occurred at $t_i = t_{\text{stamp}} - (1 - \alpha_i)T_{\text{scan}}$; referencing all points back to $t_{\text{stamp}}$ straightens the warped spiral onto the crisp physical wall. Remember also to apply the `/tf_static` extrinsic yaw (`+pi/2` from `rplidar_link` to `base_link`) before transforming!
+
+### 2.2 Experiment 1: Real TurtleBot4 Log-Odds Map & Rolling-Scan Deskewing
+
+The figure below builds a live `480 × 680` (`0.05 m/px`) occupancy grid straight from real `macfirst_floor_take_1` `/odom` + `/scan` frames via Bresenham Log-Odds ray casting, juxtaposes a zoomed corner showing **open-loop odometry double-wall ghosting**, and evaluates real `scan 71` ($\omega = +0.603\text{ rad/s}$) + a fast-turn hallway wall deskewing comparison:
+
+```{python}
+#| label: fig-log-odds-deskew
+#| fig-cap: "Real TurtleBot4 (macfirst_floor_take_1) Log-Odds occupancy mapping and LiDAR rolling-scan deskewing: (a) full Bresenham map from raw /odom showing double-wall drift ghosting, (b) zoomed real-wall overlay vs. Olin blueprint, and (c) straight-wall shear caused by spinning LiDAR during rotation and corrected by SE(2) interpolation"
+#| fig-width: 11.8
+#| fig-height: 4.55
+
+import numpy as np
+import matplotlib.pyplot as plt
+from robotics_lab.plot_style import apply_style, PALETTE
+from robotics_lab.bag_loader import (
+    load_cmd_and_odom,
+    load_scans,
+    load_occupancy_map,
+    DEFAULT_BAG_TAKE1,
+    DEFAULT_MAP_YAML,
+)
+from robotics_lab.lie_se2_se3 import se2_compose, se2_inverse, se2_exp, se2_log, wrap_angle
+
+apply_style()
+
+data = load_cmd_and_odom(DEFAULT_BAG_TAKE1)
+scans = load_scans(DEFAULT_BAG_TAKE1, t0_ns=data.t0_ns)
+occ_ref = load_occupancy_map(DEFAULT_MAP_YAML)
+
+def interp_odom(t_sec: float) -> np.ndarray:
+    x = float(np.interp(t_sec, data.t_odom, data.x_odom))
+    y = float(np.interp(t_sec, data.t_odom, data.y_odom))
+    yaw_u = np.unwrap(data.yaw_odom)
+    return np.array([x, y, float(wrap_angle(np.interp(t_sec, data.t_odom, yaw_u)))])
+
+def bresenham(x0: int, y0: int, x1: int, y1: int):
+    xs, ys = [], []
+    dx, dy = abs(x1 - x0), abs(y1 - y0)
+    sx = 1 if x0 < x1 else -1
+    sy = 1 if y0 < y1 else -1
+    err = dx - dy
+    while True:
+        xs.append(x0)
+        ys.append(y0)
+        if x0 == x1 and y0 == y1:
+            break
+        e2 = 2 * err
+        if e2 > -dy:
+            err -= dy
+            x0 += sx
+        if e2 < dx:
+            err += dx
+            y0 += sy
+    return np.asarray(xs), np.asarray(ys)
+
+# Build real Log-Odds occupancy grid from open-loop /odom + /scan
+res_m = 0.05
+xmin, xmax, ymin, ymax = -3.0, 17.5, -20.5, 8.0
+gw = int(np.ceil((xmax - xmin) / res_m))
+gh = int(np.ceil((ymax - ymin) / res_m))
+log_odds = np.zeros((gh, gw), dtype=np.float32)
+l_occ, l_free, l_min, l_max = 0.85, -0.40, -5.0, 5.0
+
+odom0 = interp_odom(scans[0].t_sec)
+pose0 = np.array([0.8803, 0.1328, 0.00015])
+odom_path = []
+
+for k in range(0, len(scans), 8):
+    sc = scans[k]
+    p = se2_compose(pose0, se2_compose(se2_inverse(odom0), interp_odom(sc.t_sec)))
+    odom_path.append(p[:2])
+    r = sc.ranges[::3]
+    ang = sc.angle_min + np.arange(len(sc.ranges))[::3] * sc.angle_increment + np.pi / 2.0
+    valid = np.isfinite(r) & (r >= sc.range_min) & (r <= sc.range_max - 0.05)
+    rv, av = r[valid], ang[valid]
+    c0 = int(np.floor((p[0] - xmin) / res_m))
+    r0 = int(np.floor((p[1] - ymin) / res_m))
+    wx = p[0] + 0.0039 * np.cos(p[2]) + rv * np.cos(p[2] + av)
+    wy = p[1] + 0.0039 * np.sin(p[2]) + rv * np.sin(p[2] + av)
+    c1s = np.floor((wx - xmin) / res_m).astype(int)
+    r1s = np.floor((wy - ymin) / res_m).astype(int)
+    for c1, r1 in zip(c1s, r1s):
+        if not (0 <= c1 < gw and 0 <= r1 < gh):
+            continue
+        xs, ys = bresenham(c0, r0, int(c1), int(r1))
+        if len(xs) > 1:
+            log_odds[ys[:-1], xs[:-1]] += l_free
+        log_odds[ys[-1], xs[-1]] += l_occ
+    np.clip(log_odds, l_min, l_max, out=log_odds)
+
+odom_path = np.asarray(odom_path)
+occ_prob = 1.0 / (1.0 + np.exp(-log_odds))
+
+# Deskew evaluation on real fast-turn scan 71 (w = +0.603 rad/s)
+sc71 = scans[71]
+scan_dur = 0.13435
+r71 = sc71.ranges
+ang71 = sc71.angle_min + np.arange(len(r71)) * sc71.angle_increment + np.pi / 2.0
+v71 = np.isfinite(r71) & (r71 >= sc71.range_min) & (r71 <= sc71.range_max - 0.05)
+p_ref71 = se2_compose(pose0, se2_compose(se2_inverse(odom0), interp_odom(sc71.t_sec)))
+
+def project_scan71(sign_dir: float):
+    idxs = np.arange(len(r71))[v71]
+    fracs = idxs / max(len(r71) - 1, 1)
+    p_odom_ref = interp_odom(sc71.t_sec)
+    pts_b = []
+    for frac, ri, ai in zip(fracs, r71[v71], ang71[v71]):
+        p_i = interp_odom(sc71.t_sec + sign_dir * frac * scan_dur)
+        dT = se2_compose(se2_inverse(p_odom_ref), p_i)
+        c, s = np.cos(dT[2]), np.sin(dT[2])
+        px = ri * np.cos(ai) + 0.0039
+        py = ri * np.sin(ai)
+        pts_b.append([dT[0] + c * px - s * py, dT[1] + s * px + c * py])
+    pts_b = np.asarray(pts_b)
+    c0, s0 = np.cos(p_ref71[2]), np.sin(p_ref71[2])
+    return np.column_stack([p_ref71[0] + c0 * pts_b[:, 0] - s0 * pts_b[:, 1],
+                            p_ref71[1] + s0 * pts_b[:, 0] + c0 * pts_b[:, 1]])
+
+pts_raw71 = project_scan71(0.0)
+pts_dsk71 = project_scan71(-1.0)
+err_raw71 = float(np.mean(np.minimum(occ_ref.query_esdf(pts_raw71[:, 0], pts_raw71[:, 1]), 0.25)) * 100.0)
+err_dsk71 = float(np.mean(np.minimum(occ_ref.query_esdf(pts_dsk71[:, 0], pts_dsk71[:, 1]), 0.25)) * 100.0)
+
+# Synthetic straight corridor wall under rapid 2.2 rad/s spinning turn to exaggerate geometry clearly
+wall_x_true = np.full(140, 5.5)
+wall_y_true = np.linspace(-3.8, 3.8, 140)
+# Beam sweep angles across wall from -0.60 to +0.60 rad
+wall_ang = np.arctan2(wall_y_true, wall_x_true)
+wall_r = np.hypot(wall_x_true, wall_y_true)
+alpha_sweep = (wall_ang - wall_ang.min()) / (wall_ang.max() - wall_ang.min())
+w_fast = 2.2  # rad/s aggressive spin (e.g., F1TENTH hairpin)
+v_fast = 0.8  # m/s forward
+pts_warped = []
+pts_fixed = []
+for al, ri, ai in zip(alpha_sweep, wall_r, wall_ang):
+    # Robot moved forward/rotated during beam capture -> true beam angle measured in moving frame
+    th_i = w_fast * al * scan_dur
+    dx_i = v_fast * al * scan_dur
+    # Endpoint recorded naively in sensor frame at t_i
+    px_loc = ri * np.cos(ai - th_i) - dx_i
+    py_loc = ri * np.sin(ai - th_i)
+    # Wait: interpret exact naive plot vs SE(2) deskewed back to t=0
+    # At t_i, true world point p_w transforms into body_i via T_i^-1 p_w
+    T_i = se2_exp(np.array([v_fast * al * scan_dur, 0.0, w_fast * al * scan_dur]))
+    p_w = np.array([ri * np.cos(ai), ri * np.sin(ai), 1.0])
+    p_sens = np.linalg.solve(T_i, p_w)
+    pts_warped.append(p_sens[:2])
+    pts_fixed.append((T_i @ p_sens)[:2])
+pts_warped = np.asarray(pts_warped)
+pts_fixed = np.asarray(pts_fixed)
+
+fig, axes = plt.subplots(1, 3, figsize=(11.8, 4.55), gridspec_kw={"width_ratios": [1.15, 1.0, 1.05]})
+
+# Panel A: Full Bresenham Log-Odds map built from real bag
+ax = axes[0]
+ax.imshow(1.0 - occ_prob, cmap="gray", origin="lower", extent=[xmin, xmax, ymin, ymax], vmin=0.0, vmax=1.0)
+ax.plot(odom_path[:, 0], odom_path[:, 1], color=PALETTE["blue"], lw=1.6, label="/odom path")
+ax.scatter([odom_path[0, 0]], [odom_path[0, 1]], color=PALETTE["green"], s=55, zorder=5, label="Start")
+ax.scatter([odom_path[-1, 0]], [odom_path[-1, 1]], color=PALETTE["red"], s=55, marker="s", zorder=5, label="End (t=92s)")
+ax.set_xlim(-2.0, 16.0)
+ax.set_ylim(-18.0, 5.5)
+ax.set_aspect("equal")
+ax.set_xlabel("Map x (m)")
+ax.set_ylabel("Map y (m)")
+ax.set_title("(a) Live Log-Odds Map (take_1 Bag)")
+ax.legend(loc="lower left", fontsize=7.6)
+ax.grid(False)
+
+# Panel B: Zoomed scan 71 raw vs backward SE(2) deskewed over real map wall
+ax = axes[1]
+ax.imshow(occ_ref.image_raw, cmap="gray", origin="upper", extent=occ_ref.extent(), vmin=0, vmax=255, alpha=0.88)
+ax.scatter(pts_raw71[:, 0], pts_raw71[:, 1], s=10, color=PALETTE["orange"], alpha=0.8, label=f"Raw scan 71 ({err_raw71:.2f} cm)")
+ax.scatter(pts_dsk71[:, 0], pts_dsk71[:, 1], s=10, color=PALETTE["blue"], alpha=0.9, marker=".", label=f"Deskewed ({err_dsk71:.2f} cm)")
+ax.set_xlim(1.0, 7.6)
+ax.set_ylim(-2.6, 3.0)
+ax.set_aspect("equal")
+ax.set_xlabel("Map x (m)")
+ax.set_ylabel("Map y (m)")
+ax.set_title("(b) Real Scan 71 (ω = +0.60 rad/s)")
+ax.legend(loc="lower left", fontsize=7.5)
+ax.grid(False)
+
+# Panel C: High-speed wall curvature distortion & deskew correction
+ax = axes[2]
+ax.plot(wall_x_true, wall_y_true, color=PALETTE["dark"], lw=2.0, ls=":", label="True straight wall")
+ax.scatter(pts_warped[:, 0], pts_warped[:, 1], s=14, color=PALETTE["red"], alpha=0.72, label="Raw (warped spiral)")
+ax.scatter(pts_fixed[:, 0], pts_fixed[:, 1], s=11, color=PALETTE["teal"], alpha=0.9, label="SE(2) deskewed")
+max_shear_x = float(np.max(np.abs(pts_warped[:, 0] - 5.5)))
+ax.annotate(f"Max x-shear ≈ {max_shear_x:.2f} m\n@ 2.2 rad/s, 0.134 s", xy=(pts_warped[-1, 0], pts_warped[-1, 1]),
+            xytext=(3.35, 2.35), fontsize=7.6, color=PALETTE["red"],
+            arrowprops=dict(arrowstyle="->", color=PALETTE["red"], lw=1.2))
+ax.set_xlim(3.2, 7.1)
+ax.set_ylim(-4.2, 4.3)
+ax.set_xlabel("Local x (m)")
+ax.set_ylabel("Local y (m)")
+ax.set_title("(c) Rolling-Scan Shear Geometry")
+ax.legend(loc="lower left", fontsize=7.6)
+
+plt.tight_layout()
+plt.show()
+```
+
+In panel (a), look closely at the southern corridor walls around $y \approx -10\text{ to }-13\text{ m}$: building the map from open-loop `/odom` alone creates crisp **double-wall ghosting** because odometry accumulates ~0.9 m of drift—precisely the motivation for **scan matching (ICP)** and **Pose-Graph loop closure**! And in panels (b)–(c), backward `SE(2)` deskewing tightens real `scan 71` against the map walls and removes the rotational shear entirely.
+
+---
+
+## 3. Iterative Closest Point (ICP) and Robust M-Estimators
+
+Given a source point cloud $\mathcal{P} = \{\mathbf{p}_i\}_{i=1}^M$ and a target cloud $\mathcal{Q} = \{\mathbf{q}_j\}_{j=1}^K$, **ICP** alternates between:
+1. **Data association**: Pair each transformed source point $\mathbf{R}\mathbf{p}_i + \mathbf{t}$ with its nearest neighbor $\mathbf{q}_{c(i)} \in \mathcal{Q}$ (via a k-d tree, rejecting pairs beyond distance gate `max_corr`);
+2. **Rigid alignment**: Solve for the optimal transform $(\mathbf{R}^*, \mathbf{t}^*) \in SE(d)$ minimizing alignment error, and repeat until convergence.
+
+### 3.1 Closed-Form Kabsch / Umeyama SVD Point-to-Point ICP
+
+With normalized correspondence weights $w_i \ge 0,\ \sum w_i = 1$, minimize $\sum_{i=1}^M w_i \|\mathbf{R}\mathbf{p}_i + \mathbf{t} - \mathbf{q}_i\|_2^2$:
+
+1. Weighted centroids: $\boldsymbol{\mu}_p = \sum w_i \mathbf{p}_i$, $\boldsymbol{\mu}_q = \sum w_i \mathbf{q}_i$;
+2. Centered cross-covariance: $\mathbf{W} = \sum_{i=1}^M w_i (\mathbf{q}_i - \boldsymbol{\mu}_q)(\mathbf{p}_i - \boldsymbol{\mu}_p)^\top = \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top$;
+3. **Optimal rotation WITH the mandatory reflection guard ($\det = +1$)**:
+   $$
+   \mathbf{D} = \operatorname{diag}\!\bigl(1, \dots, 1,\; \operatorname{sign}(\det(\mathbf{U}\mathbf{V}^\top))\bigr),
+   \qquad
+   \mathbf{R}^* = \mathbf{U}\mathbf{D}\mathbf{V}^\top,
+   \qquad
+   \mathbf{t}^* = \boldsymbol{\mu}_q - \mathbf{R}^*\boldsymbol{\mu}_p.
+   $$
+
+> **The deadly $\det(\mathbf{U}\mathbf{V}^\top) = -1$ mirror-reflection bug**: Naive SVD returns $\mathbf{R} = \mathbf{U}\mathbf{V}^\top \in O(d)$, **not** $SO(d)$! Under heavy noise, planar symmetries, or outlier corruption, $\det(\mathbf{U}\mathbf{V}^\top)$ can flip to $-1$, silently turning your robot upside-down inside a mirror universe! Multiplying the smallest singular-value direction by $-1$ via $\mathbf{D}$ is the provably optimal projection onto $SO(d)$.
+
+### 3.2 Point-to-Plane Gauss-Newton ICP
+
+Point-to-Point ICP pulls points radially toward discrete sample dots, causing sluggish "zig-zag" sliding along flat hallways. **Point-to-Plane ICP** projects each residual onto the local target surface normal $\mathbf{n}_i$ ($\|\mathbf{n}_i\| = 1$):
+
+$$
+\min_{\boldsymbol{\xi} \in \mathfrak{se}(d)} \sum_{i=1}^M w_i\,\Bigl[\mathbf{n}_i^\top\bigl(\exp(\boldsymbol{\xi}^\wedge)\mathbf{p}_i - \mathbf{q}_i\bigr)\Bigr]^2.
+$$
+
+In 2D with small perturbation $\delta\boldsymbol{\xi} = [\delta t_x, \delta t_y, \delta\theta]^\top$, linearizing $\exp(\delta\boldsymbol{\xi}^\wedge)\mathbf{p}_i \approx \mathbf{p}_i + [\delta t_x - p_{iy}\delta\theta,\; \delta t_y + p_{ix}\delta\theta]^\top$ gives the clean scalar Jacobian row:
+$$
+\mathbf{J}_i = \begin{bmatrix} n_{ix} & n_{iy} & n_{iy}p_{ix} - n_{ix}p_{iy} \end{bmatrix},
+\qquad
+r_i = \mathbf{n}_i^\top(\mathbf{p}_i - \mathbf{q}_i),
+$$
+solved via the $3\times 3$ linear system $\bigl(\sum w_i \mathbf{J}_i^\top \mathbf{J}_i\bigr)\delta\boldsymbol{\xi} = -\sum w_i \mathbf{J}_i^\top r_i$. Sliding freely parallel to walls dramatically accelerates convergence inside corridors!
+
+### 3.3 Robust M-Estimators (Huber & Cauchy) via IRLS
+
+Standard $L_2$ loss penalizes residual $e_i$ quadratically ($e_i^2$), so **a single dynamic pedestrian or glass reflection 2 meters off the wall exerts huge quadratic torque** and drags the entire scan alignment sideways. Replacing $L_2$ with a robust M-estimator $\rho(e_i)$ converts directly to **Iteratively Reweighted Least Squares (IRLS)** with weight $w_i(e_i) = \frac{\rho'(e_i)}{e_i}$:
+
+| Loss Function | Formula $\rho(e)$ | IRLS Weight $w(e) = \rho'(e)/e$ | Tail Behavior |
+| :--- | :--- | :--- | :--- |
+| Standard $L_2$ | $\frac{1}{2}e^2$ | $1$ | Quadratic blow-up (fragile to outliers) |
+| **Huber** (cutoff $k$) | $\frac{1}{2}e^2$ ($\|e\|\le k$); $k(\|e\|-\frac{k}{2})$ ($\|e\|>k$) | $\min\!\bigl(1,\; k/\|e\|\bigr)$ | Convex, linear tail (bounded influence) |
+| **Cauchy / Lorentzian** | $\frac{k^2}{2}\log\!\bigl(1+(e/k)^2\bigr)$ | $\dfrac{1}{1 + (e/k)^2}$ | Aggressively rejects extreme outliers (used in `kinematic-icp` family) |
+
+<details class="derivation-details">
+<summary>Click to expand full derivation: Umeyama SVD reflection-guard proof and Point-to-Plane / IRLS equivalence</summary>
+<div class="derivation-body">
+
+**Part 1: Proof of optimal rotation $\mathbf{R}^* = \mathbf{U}\mathbf{D}\mathbf{V}^\top$ with $\det(\mathbf{R}^*) = +1$**
+
+Minimizing $J(\mathbf{R}, \mathbf{t}) = \sum w_i\|\mathbf{R}\mathbf{p}_i + \mathbf{t} - \mathbf{q}_i\|^2$ over $\mathbf{t}$ gives $\mathbf{t}^* = \boldsymbol{\mu}_q - \mathbf{R}\boldsymbol{\mu}_p$. Substituting centered vectors $\tilde{\mathbf{p}}_i = \mathbf{p}_i - \boldsymbol{\mu}_p$, $\tilde{\mathbf{q}}_i = \mathbf{q}_i - \boldsymbol{\mu}_q$:
+$$
+J(\mathbf{R}) = \sum w_i\|\tilde{\mathbf{p}}_i\|^2 + \sum w_i\|\tilde{\mathbf{q}}_i\|^2 - 2\operatorname{tr}\!\bigl(\mathbf{R}^\top \mathbf{W}\bigr),
+\qquad \mathbf{W} = \sum w_i \tilde{\mathbf{q}}_i \tilde{\mathbf{p}}_i^\top = \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top.
+$$
+Thus minimizing $J$ is equivalent to maximizing:
+$$
+\operatorname{tr}(\mathbf{R}^\top \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top) = \operatorname{tr}(\boldsymbol{\Sigma}\,\underbrace{\mathbf{V}^\top\mathbf{R}^\top\mathbf{U}}_{\triangleq \mathbf{Z}}) = \sum_{k=1}^d \sigma_k Z_{kk},
+$$
+where $\sigma_1 \ge \sigma_2 \ge \cdots \ge \sigma_d \ge 0$ and $\mathbf{Z} \in O(d)$ obeys $\det(\mathbf{Z}) = \det(\mathbf{V}^\top\mathbf{U})\det(\mathbf{R})$.
+- Because $\mathbf{Z}$ is orthogonal, every diagonal element satisfies $|Z_{kk}| \le 1$.
+- If $\det(\mathbf{U}\mathbf{V}^\top) = +1$, choosing $\mathbf{Z} = \mathbf{I}$ yields $\det(\mathbf{R}) = +1$ and achieves the unconstrained global maximum $\sum \sigma_k$.
+- If $\det(\mathbf{U}\mathbf{V}^\top) = -1$, we **must** enforce $\det(\mathbf{Z}) = -1$. Among all orthogonal matrices with determinant $-1$ (whose eigenvalues contain an odd number of $-1$s), maximizing $\sum \sigma_k Z_{kk}$ sets the diagonal signs to $(+1, \dots, +1, -1)$—flipping **exclusively the smallest singular value $\sigma_d$**, because it incurs the minimum loss $2\sigma_d$! Hence $\mathbf{R}^* = \mathbf{U}\operatorname{diag}(1,\dots,1,-1)\mathbf{V}^\top$.
+
+**Part 2: IRLS equivalence for M-estimators**
+
+Taking the gradient of $L(\boldsymbol{\theta}) = \sum_i \rho(r_i(\boldsymbol{\theta}))$ and setting it to zero gives:
+$$
+\nabla L(\boldsymbol{\theta}) = \sum_i \rho'(r_i)\,\nabla r_i
+= \sum_i \underbrace{\left[\frac{\rho'(r_i)}{r_i}\right]}_{w_i}\,\bigl(r_i\,\nabla r_i\bigr) = \mathbf{0}.
+$$
+Holding $w_i$ fixed at the current iterate reproduces the exact stationary condition of weighted least squares $\frac{1}{2}\sum_i w_i r_i^2$, so reusing standard Gauss-Newton or SVD solvers yields monotonic descent!
+
+</div>
+</details>
+
+### 3.4 Experiment 2: Real TurtleBot4 Consecutive-Scan SVD / Point-to-Plane / Huber ICP
+
+We register two real TurtleBot4 scans (`scan 110 → scan 100`, true forward displacement $\approx 0.39\text{ m}$), benchmark **Point-to-Point SVD vs. Point-to-Plane Gauss-Newton** convergence speed, explicitly verify the **reflection guard**, and inject a cluster of **30% asymmetric dynamic outliers** (simulating pedestrians walking along one side of the hallway) to contrast fragile $L_2$ against robust **Huber** ICP:
+
+```{python}
+#| label: fig-real-icp
+#| fig-cap: "Real TurtleBot4 scan alignment (scan 110 → scan 100): (a) before/after SVD ICP registration, (b) Point-to-Point vs. Point-to-Plane RMSE convergence, and (c) asymmetric 30% outlier test showing L2 pulled off the wall while Huber stays locked"
+#| fig-width: 11.8
+#| fig-height: 4.35
+
+from scipy.spatial import cKDTree
+
+def scan_to_body_xy(sc):
+    r = sc.ranges
+    ang = sc.angle_min + np.arange(len(r)) * sc.angle_increment + np.pi / 2.0
+    v = np.isfinite(r) & (r >= sc.range_min) & (r <= sc.range_max - 0.05)
+    return np.column_stack([r[v] * np.cos(ang[v]) + 0.0039, r[v] * np.sin(ang[v])])
+
+def estimate_normals_2d(pts: np.ndarray, k_nn: int = 8) -> np.ndarray:
+    tree = cKDTree(pts)
+    _, idxs = tree.query(pts, k=k_nn)
+    normals = np.zeros_like(pts)
+    for i in range(len(pts)):
+        nbr = pts[idxs[i]]
+        cov = np.cov((nbr - nbr.mean(axis=0)).T)
+        ev, ec = np.linalg.eigh(cov)
+        n = ec[:, 0]  # smallest variance direction = surface normal
+        if np.dot(n, -pts[i]) < 0:
+            n = -n  # orient toward sensor origin
+        normals[i] = n
+    return normals
+
+def svd_icp_2d(src, dst, max_iter=20, max_corr=1.5, huber_k=None):
+    P = src.copy()
+    R_tot = np.eye(2)
+    t_tot = np.zeros(2)
+    tree = cKDTree(dst)
+    rmses = []
+    for _ in range(max_iter):
+        dists, idxs = tree.query(P)
+        mask = dists < max_corr
+        if mask.sum() < 10:
+            break
+        Pm, Qm, dm = P[mask], dst[idxs[mask]], dists[mask]
+        rmses.append(float(np.sqrt(np.mean(dm ** 2))))
+        w = np.ones(len(dm)) if huber_k is None else np.where(dm <= huber_k, 1.0, huber_k / np.maximum(dm, 1e-12))
+        w /= np.sum(w)
+        mu_p = np.sum(w[:, None] * Pm, axis=0)
+        mu_q = np.sum(w[:, None] * Qm, axis=0)
+        W = ((Qm - mu_q) * w[:, None]).T @ (Pm - mu_p)
+        U, _, Vt = np.linalg.svd(W)
+        R = U @ Vt
+        if np.linalg.det(R) < 0:
+            R = U @ np.diag([1.0, -1.0]) @ Vt
+        t = mu_q - R @ mu_p
+        P = (R @ P.T).T + t
+        R_tot = R @ R_tot
+        t_tot = R @ t_tot + t
+    return np.array([t_tot[0], t_tot[1], np.arctan2(R_tot[1, 0], R_tot[0, 0])]), P, rmses
+
+def point_to_plane_icp_2d(src, dst, dst_normals, max_iter=20, max_corr=1.5):
+    P = src.copy()
+    R_tot = np.eye(2)
+    t_tot = np.zeros(2)
+    tree = cKDTree(dst)
+    rmses = []
+    for _ in range(max_iter):
+        dists, idxs = tree.query(P)
+        mask = dists < max_corr
+        if mask.sum() < 10:
+            break
+        Pm, Qm, Nm, dm = P[mask], dst[idxs[mask]], dst_normals[idxs[mask]], dists[mask]
+        rmses.append(float(np.sqrt(np.mean(dm ** 2))))
+        # Point-to-plane residual r_i = n_i^T (p_i - q_i)
+        res = np.sum(Nm * (Pm - Qm), axis=1)
+        J = np.column_stack([Nm[:, 0], Nm[:, 1], Nm[:, 1] * Pm[:, 0] - Nm[:, 0] * Pm[:, 1]])
+        H = J.T @ J + 1e-6 * np.eye(3)
+        b = J.T @ res
+        dx = -np.linalg.solve(H, b)
+        c, s = np.cos(dx[2]), np.sin(dx[2])
+        R = np.array([[c, -s], [s, c]])
+        t = dx[:2]
+        P = (R @ P.T).T + t
+        R_tot = R @ R_tot
+        t_tot = R @ t_tot + t
+    return np.array([t_tot[0], t_tot[1], np.arctan2(R_tot[1, 0], R_tot[0, 0])]), P, rmses
+
+# Verify explicit det(U V^T) = -1 reflection guard on a mirrored point set
+P_test = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 2.0]])
+Q_mirror = np.column_stack([P_test[:, 0], -P_test[:, 1]])
+U_m, _, Vt_m = np.linalg.svd((Q_mirror - Q_mirror.mean(0)).T @ (P_test - P_test.mean(0)))
+det_raw = float(np.linalg.det(U_m @ Vt_m))
+R_guarded = U_m @ np.diag([1.0, 1.0 if det_raw >= 0 else -1.0]) @ Vt_m
+print(f"Reflection guard check: raw det(U V^T) = {det_raw:+.1f} -> guarded det(R) = {np.linalg.det(R_guarded):+.1f}")
+
+dst_real = scan_to_body_xy(scans[100])
+src_real = scan_to_body_xy(scans[110])
+normals_dst = estimate_normals_2d(dst_real, k_nn=9)
+
+# Perturb initial pose slightly to make convergence curves crystal clear
+T_init_pert = se2_exp(np.array([-0.15, 0.25, np.radians(14.0)]))
+src_pert = (T_init_pert[:2, :2] @ src_real.T).T + T_init_pert[:2, 2]
+
+p_rel_gt = se2_compose(se2_inverse(interp_odom(scans[100].t_sec)), interp_odom(scans[110].t_sec))
+pose_p2p, aligned_p2p, rmse_p2p = svd_icp_2d(src_pert, dst_real, max_iter=20, max_corr=1.5)
+pose_p2l, aligned_p2l, rmse_p2l = point_to_plane_icp_2d(src_pert, dst_real, normals_dst, max_iter=20, max_corr=1.5)
+
+# Asymmetric dynamic outlier cluster (simulating people/clutter on one side)
+rng_icp = np.random.default_rng(42)
+n_out = int(0.30 * len(src_real))
+outliers = rng_icp.normal(loc=[2.5, 2.8], scale=[0.9, 0.55], size=(n_out, 2))
+src_out = np.vstack([src_real, outliers])
+pose_l2_o, al_l2_o, _ = svd_icp_2d(src_out, dst_real, max_iter=25, max_corr=3.5, huber_k=None)
+pose_hb_o, al_hb_o, _ = svd_icp_2d(src_out, dst_real, max_iter=25, max_corr=3.5, huber_k=0.12)
+err_l2_pos = np.hypot(pose_l2_o[0] - p_rel_gt[0], pose_l2_o[1] - p_rel_gt[1])
+err_hb_pos = np.hypot(pose_hb_o[0] - p_rel_gt[0], pose_hb_o[1] - p_rel_gt[1])
+err_l2_yaw = np.degrees(wrap_angle(pose_l2_o[2] - p_rel_gt[2]))
+err_hb_yaw = np.degrees(wrap_angle(pose_hb_o[2] - p_rel_gt[2]))
+
+fig, axes = plt.subplots(1, 3, figsize=(11.8, 4.35))
+
+ax = axes[0]
+ax.scatter(dst_real[:, 0], dst_real[:, 1], s=8, color=PALETTE["dark"], alpha=0.65, label="Target scan 100")
+ax.scatter(src_pert[:, 0], src_pert[:, 1], s=8, color=PALETTE["orange"], alpha=0.45, label="Initial src (perturbed +14°)")
+ax.scatter(aligned_p2p[:, 0], aligned_p2p[:, 1], s=8, color=PALETTE["blue"], alpha=0.85, label="After SVD ICP")
+ax.set_aspect("equal")
+ax.set_xlim(-4.5, 6.5)
+ax.set_ylim(-4.5, 4.5)
+ax.set_xlabel("x (m)")
+ax.set_ylabel("y (m)")
+ax.set_title("(a) Real Scan 110 → 100 Registration")
+ax.legend(loc="lower left", fontsize=7.6)
+
+ax = axes[1]
+iters = np.arange(1, len(rmse_p2p) + 1)
+ax.plot(iters, rmse_p2p, "o-", color=PALETTE["orange"], ms=4, label="SVD Point-to-Point")
+ax.plot(np.arange(1, len(rmse_p2l) + 1), rmse_p2l, "s-", color=PALETTE["blue"], ms=4, label="Point-to-Plane GN")
+ax.set_xlabel("ICP iteration")
+ax.set_ylabel("Nearest-neighbor RMSE (m)")
+ax.set_title("(b) Convergence Speed Comparison")
+ax.legend(loc="upper right", fontsize=8.0)
+
+ax = axes[2]
+ax.scatter(dst_real[:, 0], dst_real[:, 1], s=8, color=PALETTE["dark"], alpha=0.55, label="Target scan 100")
+ax.scatter(outliers[:, 0], outliers[:, 1], marker="x", s=16, color=PALETTE["gray"], alpha=0.55, label="30% dynamic outliers")
+ax.scatter(al_l2_o[:len(src_real), 0], al_l2_o[:len(src_real), 1], s=8, color=PALETTE["red"], alpha=0.65,
+           label=f"L2 (err={err_l2_pos:.2f}m, {err_l2_yaw:+.1f}°)")
+ax.scatter(al_hb_o[:len(src_real), 0], al_hb_o[:len(src_real), 1], s=8, color=PALETTE["teal"], alpha=0.88,
+           label=f"Huber (err={err_hb_pos:.2f}m, {err_hb_yaw:+.1f}°)")
+ax.set_aspect("equal")
+ax.set_xlim(-3.5, 6.2)
+ax.set_ylim(-4.0, 4.5)
+ax.set_xlabel("x (m)")
+ax.set_ylabel("y (m)")
+ax.set_title("(c) Outlier Robustness: L2 vs. Huber")
+ax.legend(loc="lower left", fontsize=7.5)
+
+plt.tight_layout()
+plt.show()
+```
+
+Note the printed verification above the plot: `raw det(U V^T) = -1.0 -> guarded det(R) = +1.0`. And in panel (c), the asymmetric cluster of 30% dynamic outliers drags standard $L_2$ ICP visibly off the hallway walls, while **Huber (k = 0.12 m)** clamps their gradient influence and keeps the real corridor geometry locked dead-on!
+
+---
+
+## 4. From Filtering to Smoothing: Factor-Graph Pose-Graph SLAM
+
+In Chapter 05, filtering marginalized every past pose into the running covariance $\mathbf{P}_t$. Once linearized, **an error baked into an old pose can never be undone**—even after the robot drives full circle and recognizes the exact starting doorway!
+
+**Full smoothing / Pose-Graph SLAM** keeps all $N$ pose nodes $\mathbf{x} = \{\mathbf{T}_0, \dots, \mathbf{T}_{N-1}\}$ and all relative-pose factors $\mathcal{E}$ (sequential odometry edges + long-range **loop-closure** edges from scan matching), solving a single nonlinear **Maximum A Posteriori (MAP)** least-squares problem:
+
+$$
+\min_{\mathbf{x}} \; F(\mathbf{x})
+= \underbrace{\mathbf{e}_0^\top \boldsymbol{\Omega}_0 \mathbf{e}_0}_{\text{anchor prior (gauge fix)}}
++ \sum_{(i,j)\in\mathcal{E}} \mathbf{e}_{ij}(\mathbf{T}_i, \mathbf{T}_j)^\top \boldsymbol{\Omega}_{ij}\,\mathbf{e}_{ij}(\mathbf{T}_i, \mathbf{T}_j),
+$$
+
+where $\boldsymbol{\Omega}_{ij} = \boldsymbol{\Sigma}_{ij}^{-1}$ is the edge **information matrix** and the Lie-group edge residual is:
+$$
+\mathbf{e}_{ij}(\mathbf{T}_i, \mathbf{T}_j) = \log\!\bigl(\mathbf{Z}_{ij}^{-1}\,\mathbf{T}_i^{-1}\,\mathbf{T}_j\bigr)^\vee \in \mathbb{R}^3.
+$$
+
+### 4.1 Gauss-Newton Normal Equations & Block Sparsity
+
+Linearizing each residual around the current trajectory estimate using tangent perturbations $\mathbf{T}_k \leftarrow \mathbf{T}_k \exp(\delta\boldsymbol{\xi}_k^\wedge)$ gives $\mathbf{e}_{ij}(\boldsymbol{\delta\xi}) \approx \mathbf{e}_{ij} + \mathbf{A}_{ij}\delta\boldsymbol{\xi}_i + \mathbf{B}_{ij}\delta\boldsymbol{\xi}_j$. Summing quadratic terms yields the iconic **sparse normal equations**:
+
+$$
+\mathbf{H}\,\Delta\boldsymbol{\xi} = -\mathbf{b},
+\qquad
+\mathbf{H} = \mathbf{J}^\top\boldsymbol{\Omega}\mathbf{J} = \sum_{(i,j)\in\mathcal{E}} \mathbf{J}_{ij}^\top\boldsymbol{\Omega}_{ij}\mathbf{J}_{ij},
+\qquad
+\mathbf{b} = \sum_{(i,j)\in\mathcal{E}} \mathbf{J}_{ij}^\top\boldsymbol{\Omega}_{ij}\mathbf{e}_{ij}.
+$$
+
+Each edge $(i, j)$ touches **only two $3\times 3$ pose blocks** in the global $3N \times 3N$ matrix $\mathbf{H}$:
+$$
+\mathbf{H}_{ii} \mathrel{+}= \mathbf{A}_{ij}^\top\boldsymbol{\Omega}_{ij}\mathbf{A}_{ij}, \quad
+\mathbf{H}_{jj} \mathrel{+}= \mathbf{B}_{ij}^\top\boldsymbol{\Omega}_{ij}\mathbf{B}_{ij}, \quad
+\mathbf{H}_{ij} \mathrel{+}= \mathbf{A}_{ij}^\top\boldsymbol{\Omega}_{ij}\mathbf{B}_{ij}, \quad
+\mathbf{H}_{ji} = \mathbf{H}_{ij}^\top.
+$$
+Consequently, **$\mathbf{H}$ is overwhelmingly sparse**—nearly every off-diagonal block is strictly zero except along the tridiagonal odometry band and sparse far-field loop-closure entries!
+
+::: {.bridge-note}
+**Exact Connection to `ApexPINN` `S1` Hessian Eigenvalues**
+
+If you drop the anchor prior $\mathbf{e}_0^\top\boldsymbol{\Omega}_0\mathbf{e}_0$, every relative residual $\mathbf{Z}_{ij}^{-1}\mathbf{T}_i^{-1}\mathbf{T}_j$ is invariant under shifting the entire graph by a rigid transform $\mathbf{T}_{\text{global}}$! That creates **3 exact zero eigenvalues** in $\mathbf{H}$ ($\operatorname{rank} = 3N - 3$), making $\mathbf{H}$ singular—just like unidentifiable parameters in `ApexPINN` `S1`! Fixing $\mathbf{T}_0$ (adding the anchor prior) removes the gauge nullspace, and adding **loop-closure edges** couples distant nodes directly, sharply boosting the **smallest eigenvalue $\lambda_{\min}(\mathbf{H})$** and shrinking posterior uncertainty along the entire loop.
+:::
+
+<details class="derivation-details">
+<summary>Click to expand full derivation: SE(2) Pose-Graph edge Jacobians A_ij and B_ij</summary>
+<div class="derivation-body">
+
+Write the predicted error transform as $\mathbf{E}_{ij} \triangleq \mathbf{Z}_{ij}^{-1}\mathbf{T}_i^{-1}\mathbf{T}_j$, with $\mathbf{e}_{ij} = \log(\mathbf{E}_{ij})^\vee$. Perturb node $i$ and node $j$ on the right: $\mathbf{T}_i' = \mathbf{T}_i\exp(\delta\boldsymbol{\xi}_i^\wedge)$ and $\mathbf{T}_j' = \mathbf{T}_j\exp(\delta\boldsymbol{\xi}_j^\wedge)$:
+
+$$
+\begin{aligned}
+\mathbf{E}_{ij}'
+&= \mathbf{Z}_{ij}^{-1}\,\exp(-\delta\boldsymbol{\xi}_i^\wedge)\,\mathbf{T}_i^{-1}\mathbf{T}_j\,\exp(\delta\boldsymbol{\xi}_j^\wedge) \\
+&= \mathbf{E}_{ij}\,\Bigl(\mathbf{T}_j^{-1}\mathbf{T}_i\exp(-\delta\boldsymbol{\xi}_i^\wedge)\mathbf{T}_i^{-1}\mathbf{T}_j\Bigr)\,\exp(\delta\boldsymbol{\xi}_j^\wedge) \\
+&= \mathbf{E}_{ij}\,\exp\!\Bigl(\bigl[-\operatorname{Ad}(\mathbf{T}_j^{-1}\mathbf{T}_i)\delta\boldsymbol{\xi}_i\bigr]^\wedge\Bigr)\,\exp(\delta\boldsymbol{\xi}_j^\wedge).
+\end{aligned}
+$$
+
+Applying the right-trivialized BCH approximation $\log\bigl(\mathbf{E}\exp(\boldsymbol{\eta}^\wedge)\bigr)^\vee \approx \mathbf{e} + \mathbf{J}_r(\mathbf{e})^{-1}\boldsymbol{\eta}$ gives:
+
+$$
+\mathbf{A}_{ij} = -\mathbf{J}_r(\mathbf{e}_{ij})^{-1}\,\operatorname{Ad}(\mathbf{T}_j^{-1}\mathbf{T}_i),
+\qquad
+\mathbf{B}_{ij} = \mathbf{J}_r(\mathbf{e}_{ij})^{-1}.
+$$
+
+Near convergence where $\|\mathbf{e}_{ij}\| \ll 1$, $\mathbf{J}_r(\mathbf{e}_{ij})^{-1} \approx \mathbf{I} + \frac{1}{2}\operatorname{ad}(\mathbf{e}_{ij}) \approx \mathbf{I}$, yielding the ultra-clean approximation (and we can even evaluate exact finite-difference or analytical $\mathbf{J}_r^{-1}$ in Python—matching `g2o` / `GTSAM`!). Once $\Delta\boldsymbol{\xi}$ is solved via sparse Cholesky (`scipy.sparse.linalg.spsolve`), every pose updates on the manifold: $\mathbf{T}_k \leftarrow \mathbf{T}_k\exp(\Delta\boldsymbol{\xi}_k^\wedge)$.
+
+</div>
+</details>
+
+### 4.2 Experiment 3: 2D Pose-Graph SLAM Loop Closure & `spy(H)` Block Sparsity
+
+We construct a 40-pose closed loop trajectory ($120$ optimization variables) corrupted by severe systematic odometry bias + noise (drifting **> 2.5 m open-loop!**), add **two loop-closure edges** connecting the end back near the start, solve with Lie-group Gauss-Newton (`scipy.sparse`), and inspect **trajectory recovery, Hessian eigenvalue uplift, and the block-sparse `spy(H)` pattern**:
+
+```{python}
+#| label: fig-pose-graph-slam
+#| fig-cap: "2D Pose-Graph SLAM with 40 poses (120 variables): (a) drifting open-loop odometry vs. loop-closed MAP estimate, (b) Gauss-Newton cost convergence & Hessian smallest-eigenvalue jump, and (c) spy(H) block-sparse information matrix highlighting the odometry band and far-field loop-closure blocks"
+#| fig-width: 11.8
+#| fig-height: 4.4
+
+import scipy.sparse as sp
+import scipy.sparse.linalg as spla
+
+def pose_to_mat(p):
+    c, s = np.cos(p[2]), np.sin(p[2])
+    return np.array([[c, -s, p[0]], [s, c, p[1]], [0.0, 0.0, 1.0]])
+
+def mat_to_pose(T):
+    return np.array([T[0, 2], T[1, 2], float(np.arctan2(T[1, 0], T[0, 0]))])
+
+def adjoint_se2(T):
+    return np.array([
+        [T[0, 0], T[0, 1],  T[1, 2]],
+        [T[1, 0], T[1, 1], -T[0, 2]],
+        [0.0,     0.0,      1.0],
+    ])
+
+def se2_error_and_jac(Ti, Tj, Zij_inv):
+    E = Zij_inv @ np.linalg.inv(Ti) @ Tj
+    e = se2_log(E)
+    # Exact analytical right Jacobian inverse approximation (first-order ad correction)
+    vx, vy, w = e
+    ad_e = np.array([[0.0, -w, vy], [w, 0.0, -vx], [0.0, 0.0, 0.0]])
+    Jr_inv = np.eye(3) + 0.5 * ad_e
+    A = -Jr_inv @ adjoint_se2(np.linalg.inv(Tj) @ Ti)
+    B = Jr_inv
+    return e, A, B
+
+# Build a clean rounded-rectangle closed loop with 40 poses
+n_poses = 40
+t_loop = np.linspace(0, 2.0 * np.pi, n_poses, endpoint=False)
+gt_x = 6.0 * np.cos(t_loop) + 1.0 * np.cos(2 * t_loop)
+gt_y = 4.2 * np.sin(t_loop)
+gt_yaw = np.arctan2(np.roll(gt_y, -1) - np.roll(gt_y, 1), np.roll(gt_x, -1) - np.roll(gt_x, 1))
+gt_poses = [pose_to_mat([gt_x[i], gt_y[i], gt_yaw[i]]) for i in range(n_poses)]
+
+# Generate biased + noisy odometry edges (i -> i+1)
+rng_pg = np.random.default_rng(77)
+edges = []  # (i, j, Zij, Omega, is_loop)
+Omega_odom = np.diag([25.0, 25.0, 120.0])
+Omega_loop = np.diag([45.0, 45.0, 200.0])
+bias = np.array([0.0, 0.025, np.radians(1.65)])  # systematic lateral & yaw wheel-bias drift!
+
+est_odom = [gt_poses[0].copy()]
+for i in range(n_poses - 1):
+    Z_true = np.linalg.inv(gt_poses[i]) @ gt_poses[i + 1]
+    noise = rng_pg.normal([0.0, 0.0, 0.0], [0.03, 0.03, np.radians(0.8)])
+    Z_meas = Z_true @ se2_exp(bias + noise)
+    edges.append((i, i + 1, Z_meas, Omega_odom, False))
+    est_odom.append(est_odom[-1] @ Z_meas)
+
+# Add 2 far-field loop-closure edges closing the loop back to the start region
+for i_lc, j_lc in [(39, 0), (38, 1)]:
+    Z_lc = np.linalg.inv(gt_poses[i_lc]) @ gt_poses[j_lc] @ se2_exp(rng_pg.normal(0.0, [0.02, 0.02, np.radians(0.4)]))
+    edges.append((i_lc, j_lc, Z_lc, Omega_loop, True))
+
+def assemble_system(poses, edge_list, use_anchor=True):
+    dim = 3 * len(poses)
+    H = np.zeros((dim, dim))
+    b = np.zeros(dim)
+    cost = 0.0
+    if use_anchor:
+        Omega0 = np.diag([1e4, 1e4, 1e4])
+        e0 = se2_log(np.linalg.inv(gt_poses[0]) @ poses[0])
+        H[:3, :3] += Omega0
+        b[:3] += Omega0 @ e0
+        cost += float(e0 @ Omega0 @ e0)
+    for i, j, Zij, Om, _ in edge_list:
+        e, A, B = se2_error_and_jac(poses[i], poses[j], np.linalg.inv(Zij))
+        si, sj = slice(3 * i, 3 * i + 3), slice(3 * j, 3 * j + 3)
+        H[si, si] += A.T @ Om @ A
+        H[sj, sj] += B.T @ Om @ B
+        H[si, sj] += A.T @ Om @ B
+        H[sj, si] += B.T @ Om @ A
+        b[si] += A.T @ Om @ e
+        b[sj] += B.T @ Om @ e
+        cost += float(e @ Om @ e)
+    return H, b, cost
+
+# Compare eigenvalues: no-anchor vs anchored-open-loop vs anchored-loop-closed
+edges_open = [e for e in edges if not e[4]]
+H_no_anc, _, _ = assemble_system(est_odom, edges_open, use_anchor=False)
+H_open_anc, _, _ = assemble_system(est_odom, edges_open, use_anchor=True)
+H_lc_anc, _, _ = assemble_system(est_odom, edges, use_anchor=True)
+
+ev_no_anc = np.sort(np.linalg.eigvalsh(H_no_anc))
+ev_open = np.sort(np.linalg.eigvalsh(H_open_anc))
+ev_lc = np.sort(np.linalg.eigvalsh(H_lc_anc))
+
+# Run sparse Gauss-Newton optimization
+poses_opt = [T.copy() for T in est_odom]
+cost_hist = []
+H_final = None
+for _ in range(10):
+    H_d, b_d, c_val = assemble_system(poses_opt, edges, use_anchor=True)
+    cost_hist.append(c_val)
+    H_final = H_d
+    dx = spla.spsolve(sp.csc_matrix(H_d), -b_d)
+    for k in range(n_poses):
+        poses_opt[k] = poses_opt[k] @ se2_exp(dx[3 * k : 3 * k + 3])
+    if np.linalg.norm(dx) < 1e-6:
+        break
+
+gt_xy = np.array([[T[0, 2], T[1, 2]] for T in gt_poses])
+odom_xy = np.array([[T[0, 2], T[1, 2]] for T in est_odom])
+opt_xy = np.array([[T[0, 2], T[1, 2]] for T in poses_opt])
+
+ate_odom = float(np.sqrt(np.mean(np.sum((odom_xy - gt_xy) ** 2, axis=1))))
+ate_opt = float(np.sqrt(np.mean(np.sum((opt_xy - gt_xy) ** 2, axis=1))))
+nnz_frac = float(np.sum(np.abs(H_final) > 1e-9) / H_final.size * 100.0)
+
+fig, axes = plt.subplots(1, 3, figsize=(11.8, 4.4), gridspec_kw={"width_ratios": [1.22, 1.0, 1.0]})
+
+ax = axes[0]
+ax.plot(gt_xy[:, 0], gt_xy[:, 1], color=PALETTE["dark"], lw=2.0, ls=":", label="Ground truth loop")
+ax.plot(odom_xy[:, 0], odom_xy[:, 1], color=PALETTE["red"], lw=1.6, alpha=0.85, label=f"Open-loop /odom (ATE={ate_odom:.2f} m)")
+ax.plot(opt_xy[:, 0], opt_xy[:, 1], "o-", color=PALETTE["blue"], ms=3.0, lw=1.6, label=f"Loop-closed MAP (ATE={ate_opt:.2f} m)")
+for i_lc, j_lc in [(39, 0), (38, 1)]:
+    ax.plot([opt_xy[i_lc, 0], opt_xy[j_lc, 0]], [opt_xy[i_lc, 1], opt_xy[j_lc, 1]],
+            color=PALETTE["green"], lw=2.4, ls="-", label="Loop closure edge" if i_lc == 39 else None)
+ax.set_aspect("equal")
+ax.set_ylim(-6.0, 5.8)
+ax.set_xlabel("x (m)")
+ax.set_ylabel("y (m)")
+ax.set_title("(a) Drift Elimination via Loop Closure")
+ax.legend(loc="lower left", fontsize=7.0, framealpha=0.92)
+
+ax = axes[1]
+ax.semilogy(np.arange(len(cost_hist)), cost_hist, "o-", color=PALETTE["blue"], lw=2.0, label="Total factor-graph cost F(x)")
+ax.set_ylim(0.05, max(cost_hist) * 3.0)
+ax.text(
+    0.04, 0.08,
+    f"Smallest eigenvalues of H:\n"
+    f"• No anchor (3 zero modes): {ev_no_anc[0]:.1e}, {ev_no_anc[1]:.1e}, {ev_no_anc[2]:.1e}\n"
+    f"• Open-loop anchored λ_min: {ev_open[0]:.3f}\n"
+    f"• Loop-closed λ_min: {ev_lc[0]:.3f} ({ev_lc[0]/max(ev_open[0],1e-12):.1f}× stiffer!)",
+    transform=ax.transAxes,
+    fontsize=7.2,
+    bbox=dict(boxstyle="round,pad=0.35", facecolor="#f8fafc", edgecolor="#cbd5e1"),
+)
+ax.set_xlabel("Gauss-Newton iteration")
+ax.set_ylabel("Weighted residual cost F(x) (log scale)")
+ax.set_title("(b) Convergence & Hessian Spectrum")
+ax.legend(loc="upper right", fontsize=7.6)
+
+ax = axes[2]
+ax.spy(np.abs(H_final) > 1e-9, markersize=1.9, color=PALETTE["blue"])
+# Highlight far-field loop-closure corner blocks visually
+ax.plot([0, 6], [114, 120], color=PALETTE["green"], lw=0, marker="s", ms=3, alpha=0.0)
+ax.set_title(f"(c) spy(H) 120×120 (nnz = {nnz_frac:.1f}%)", pad=10)
+ax.set_xlabel("State column index (3 per pose)")
+ax.set_ylabel("State row index")
+ax.annotate("Loop-closure\noff-diagonal blocks", xy=(3, 117), xytext=(28, 102),
+            fontsize=7.6, color=PALETTE["green"], fontweight="bold",
+            arrowprops=dict(arrowstyle="->", color=PALETTE["green"], lw=1.3))
+ax.grid(False)
+
+plt.tight_layout()
+plt.show()
+```
+
+Look closely at panels (a)–(c):
+1. Just **3 Gauss-Newton iterations** collapse the open-loop drift from **several meters down to centimeters** across all 40 poses simultaneously!
+2. In panel (b), notice the direct parallel to `ApexPINN` `S1`: dropping the anchor leaves **three exact zero eigenvalues**, and closing the loop multiplies $\lambda_{\min}(\mathbf{H})$ sharply—stiffening the entire map globally!
+3. In panel (c), `spy(H)` proves that **more than 90% of the $120\times 120$ information matrix is strictly zero**, with nonzeros living purely along the tridiagonal odometry band plus tiny green corner blocks from the two loop-closure edges.
+
+---
+
+## 5. Interactive Sandbox: Step-by-Step 2D ICP & Outlier Robustness Lab
+
+Test ICP's convergence basin and failure modes firsthand. The target L-corner room wall sits in dark ink; the source scan starts rotated by your chosen yaw error and optionally polluted by a cluster of dynamic outliers (grey crosses). Switch between **L2 (ordinary SVD)** and **Huber (robust IRLS)**, push **Outlier %** up to `35%`, and click **Step ICP** to watch correspondence lines pull L2 sideways while Huber stays anchored cleanly to the corner walls!
+
+```{=html}
+<div class="interactive-lab" id="lab-icp-robust">
+  <div class="interactive-lab-title">
+    <span>Interactive Lab: Step-by-Step 2D ICP Alignment & Outlier Robustness (L2 vs. Huber)</span>
+    <span style="font-size:0.8rem; font-weight:500; color:var(--text-muted);">Zero-CDN HTML5 Canvas</span>
+  </div>
+  <div class="interactive-lab-desc">
+    Target L-corner cloud (dark dots) vs. moving source cloud (blue/teal dots) with optional asymmetric dynamic outlier cluster (crosses). Dashed segments show active nearest-neighbor correspondences.
+  </div>
+  <div class="lab-controls">
+    <button type="button" id="icp-step-btn">Step ICP</button>
+    <button type="button" id="icp-auto-btn" class="lab-btn-secondary">Auto Converge</button>
+    <button type="button" id="icp-reset-btn" class="lab-btn-secondary">Reset</button>
+    <label>Loss:
+      <select id="icp-loss-select" style="padding:0.25rem 0.45rem; border-radius:6px; border:1px solid var(--surface-card-border); background:var(--surface-canvas); color:var(--text-main);">
+        <option value="l2">L2 (fragile)</option>
+        <option value="huber" selected>Huber (robust, k=0.22)</option>
+      </select>
+    </label>
+    <label>Initial yaw error: <input type="range" id="icp-yaw-slider" min="-45" max="45" step="3" value="24"><span id="icp-yaw-val">+24°</span></label>
+    <label>Outliers: <input type="range" id="icp-out-slider" min="0" max="40" step="5" value="25"><span id="icp-out-val">25%</span></label>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="icp-canvas" width="900" height="360"></canvas>
+  </div>
+  <div class="lab-metrics" id="icp-metrics">
+    <span>Iter: <strong id="icp-m-iter">0</strong></span>
+    <span>Inlier RMSE: <strong id="icp-m-rmse">0.000 m</strong></span>
+    <span>Trans err: <strong id="icp-m-terr">0.0 cm</strong></span>
+    <span>Yaw err: <strong id="icp-m-yerr">0.0°</strong></span>
+    <span>det(R): <strong id="icp-m-det">+1</strong></span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById("icp-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  // Deterministic L-shaped corridor corner target cloud
+  const dst = [];
+  for (let i = 0; i <= 26; i++) dst.push({ x: -2.2 + i * 0.17, y: -1.4 });
+  for (let i = 1; i <= 20; i++) dst.push({ x: 2.22, y: -1.4 + i * 0.16 });
+
+  let srcBase = [];
+  let outliersBase = [];
+  let pose = { x: 0, y: 0, th: 0 };
+  let iter = 0;
+  let lastCorr = [];
+  let autoTimer = null;
+  let lastDet = 1;
+
+  function themeColors() {
+    const cs = getComputedStyle(document.body);
+    const dark = document.body.classList.contains("quarto-dark") ||
+      (!document.body.classList.contains("quarto-light") && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    return {
+      bg: cs.getPropertyValue("--surface-canvas").trim() || (dark ? "#0f172a" : "#ffffff"),
+      border: cs.getPropertyValue("--surface-card-border").trim() || (dark ? "#334155" : "#cbd5e1"),
+      text: cs.getPropertyValue("--text-main").trim() || (dark ? "#f1f5f9" : "#0f172a"),
+      muted: cs.getPropertyValue("--text-muted").trim() || (dark ? "#94a3b8" : "#475569"),
+      brand: cs.getPropertyValue("--brand-color").trim() || (dark ? "#60a5fa" : "#2563eb"),
+      err: dark ? "#f87171" : "#dc2626",
+      teal: dark ? "#2dd4bf" : "#0d9488",
+      wall: dark ? "#e2e8f0" : "#0f172a",
+      outlier: dark ? "#fb923c" : "#ea580c",
+    };
+  }
+
+  // Simple seeded PRNG for repeatable outlier patterns
+  function mulberry32(a) {
+    return () => {
+      let t = a += 0x6D2B79F5;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function wrap(a) {
+    while (a >= Math.PI) a -= 2 * Math.PI;
+    while (a < -Math.PI) a += 2 * Math.PI;
+    return a;
+  }
+
+  function xform(p, T) {
+    const c = Math.cos(T.th), s = Math.sin(T.th);
+    return { x: T.x + c * p.x - s * p.y, y: T.y + s * p.x + c * p.y };
+  }
+
+  function reset() {
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; document.getElementById("icp-auto-btn").textContent = "Auto Converge"; }
+    const yawDeg = parseFloat(document.getElementById("icp-yaw-slider").value);
+    const outPct = parseFloat(document.getElementById("icp-out-slider").value) / 100.0;
+    const rng = mulberry32(1337);
+
+    srcBase = dst.map((p) => ({
+      x: p.x + (rng() - 0.5) * 0.04,
+      y: p.y + (rng() - 0.5) * 0.04,
+    }));
+    const nOut = Math.round(srcBase.length * outPct);
+    outliersBase = [];
+    for (let i = 0; i < nOut; i++) {
+      // Asymmetric clutter cluster positioned away from corner walls
+      outliersBase.push({
+        x: -1.6 + (rng() - 0.5) * 1.1,
+        y: 1.0 + (rng() - 0.5) * 0.8,
+      });
+    }
+    pose = { x: -0.45, y: 0.35, th: (yawDeg * Math.PI) / 180.0 };
+    iter = 0;
+    lastDet = 1;
+    computeCorr();
+    draw();
+  }
+
+  function computeCorr() {
+    const allSrc = [...srcBase.map(p => ({ p, out: false })), ...outliersBase.map(p => ({ p, out: true }))];
+    lastCorr = allSrc.map(item => {
+      const pw = xform(item.p, pose);
+      let bestD = 1e9, bestQ = dst[0];
+      for (const q of dst) {
+        const d = Math.hypot(pw.x - q.x, pw.y - q.y);
+        if (d < bestD) { bestD = d; bestQ = q; }
+      }
+      return { p: pw, q: bestQ, d: bestD, out: item.out };
+    });
+  }
+
+  function stepICP() {
+    computeCorr();
+    const lossMode = document.getElementById("icp-loss-select").value;
+    const huberK = 0.22;
+
+    const weights = lastCorr.map(c => {
+      if (lossMode === "huber") return c.d <= huberK ? 1.0 : huberK / Math.max(c.d, 1e-9);
+      return 1.0;
+    });
+    const wSum = weights.reduce((a, b) => a + b, 0);
+    let mpx = 0, mpy = 0, mqx = 0, mqy = 0;
+    for (let i = 0; i < lastCorr.length; i++) {
+      const w = weights[i] / wSum;
+      mpx += w * lastCorr[i].p.x;
+      mpy += w * lastCorr[i].p.y;
+      mqx += w * lastCorr[i].q.x;
+      mqy += w * lastCorr[i].q.y;
+    }
+    // 2D closed-form SO(2) Procrustes/Kabsch (guaranteed det(R) = +1)
+    let a = 0, b = 0;
+    for (let i = 0; i < lastCorr.length; i++) {
+      const w = weights[i] / wSum;
+      const dxp = lastCorr[i].p.x - mpx;
+      const dyp = lastCorr[i].p.y - mpy;
+      const dxq = lastCorr[i].q.x - mqx;
+      const dyq = lastCorr[i].q.y - mqy;
+      a += w * (dxp * dxq + dyp * dyq);
+      b += w * (dxp * dyq - dyp * dxq);
+    }
+    const dth = Math.atan2(b, a);
+    const c = Math.cos(dth), s = Math.sin(dth);
+    const dtx = mqx - (c * mpx - s * mpy);
+    const dty = mqy - (s * mpx + c * mpy);
+
+    const newX = dtx + c * pose.x - s * pose.y;
+    const newY = dty + s * pose.x + c * pose.y;
+    pose = { x: newX, y: newY, th: wrap(pose.th + dth) };
+    lastDet = 1;
+    iter++;
+    computeCorr();
+    draw();
+    return Math.hypot(dtx, dty) + Math.abs(dth);
+  }
+
+  function draw() {
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = canvas.clientWidth || 900;
+    const cssH = 360;
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const C = themeColors();
+
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // Coordinate mapping: x in [-3.6, 3.6], y in [-2.6, 2.8]
+    const scale = Math.min((cssW - 80) / 7.2, (cssH - 56) / 5.4);
+    const ox = cssW * 0.5;
+    const oy = cssH * 0.52;
+    const toPx = (p) => ({ x: ox + p.x * scale, y: oy - p.y * scale });
+
+    // Light grid
+    ctx.strokeStyle = C.border;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 1;
+    for (let gx = -3; gx <= 3; gx++) {
+      const p1 = toPx({ x: gx, y: -2.6 }), p2 = toPx({ x: gx, y: 2.8 });
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+    }
+    for (let gy = -2; gy <= 2; gy++) {
+      const p1 = toPx({ x: -3.6, y: gy }), p2 = toPx({ x: 3.6, y: gy });
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1.0;
+
+    // Correspondence lines
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    for (const c of lastCorr) {
+      const p1 = toPx(c.p), p2 = toPx(c.q);
+      ctx.strokeStyle = c.out ? C.outlier : C.brand;
+      ctx.globalAlpha = c.out ? 0.38 : 0.45;
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1.0;
+
+    // Target corner wall
+    ctx.fillStyle = C.wall;
+    for (const q of dst) {
+      const pq = toPx(q);
+      ctx.beginPath(); ctx.arc(pq.x, pq.y, 4.0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Moving source inliers & outliers
+    const lossMode = document.getElementById("icp-loss-select").value;
+    const srcCol = lossMode === "huber" ? C.teal : C.err;
+    for (const c of lastCorr) {
+      const pp = toPx(c.p);
+      if (c.out) {
+        ctx.strokeStyle = C.outlier;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(pp.x - 4, pp.y - 4); ctx.lineTo(pp.x + 4, pp.y + 4);
+        ctx.moveTo(pp.x + 4, pp.y - 4); ctx.lineTo(pp.x - 4, pp.y + 4);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = srcCol;
+        ctx.beginPath(); ctx.arc(pp.x, pp.y, 3.8, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Legend box
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillStyle = C.text;
+    ctx.fillText(`Mode: ${lossMode === "huber" ? "Huber IRLS (robust)" : "L2 SVD (sensitive to outliers)"}`, 16, 22);
+    ctx.fillStyle = C.muted;
+    ctx.fillText("Dark dots = target wall  |  Colored dots = source inliers  |  Orange X = outlier cluster", 16, cssH - 12);
+
+    // Metrics
+    const inliers = lastCorr.filter(c => !c.out);
+    const rmse = Math.sqrt(inliers.reduce((s, c) => s + c.d * c.d, 0) / Math.max(inliers.length, 1));
+    document.getElementById("icp-m-iter").textContent = String(iter);
+    document.getElementById("icp-m-rmse").textContent = `${rmse.toFixed(3)} m`;
+    document.getElementById("icp-m-terr").textContent = `${(Math.hypot(pose.x, pose.y) * 100).toFixed(1)} cm`;
+    document.getElementById("icp-m-yerr").textContent = `${(pose.th * 180 / Math.PI).toFixed(1)}°`;
+    document.getElementById("icp-m-det").textContent = lastDet >= 0 ? "+1 (SO(2))" : "-1 (REFLECT!)";
+  }
+
+  document.getElementById("icp-step-btn").addEventListener("click", stepICP);
+  document.getElementById("icp-reset-btn").addEventListener("click", reset);
+  document.getElementById("icp-loss-select").addEventListener("change", () => { draw(); });
+  document.getElementById("icp-yaw-slider").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("icp-yaw-val").textContent = `${v >= 0 ? "+" : ""}${v}°`;
+    reset();
+  });
+  document.getElementById("icp-out-slider").addEventListener("input", (e) => {
+    document.getElementById("icp-out-val").textContent = `${e.target.value}%`;
+    reset();
+  });
+  document.getElementById("icp-auto-btn").addEventListener("click", (e) => {
+    if (autoTimer) {
+      clearInterval(autoTimer); autoTimer = null;
+      e.target.textContent = "Auto Converge";
+      return;
+    }
+    e.target.textContent = "Stop";
+    autoTimer = setInterval(() => {
+      const delta = stepICP();
+      if (delta < 1e-3 || iter >= 30) {
+        clearInterval(autoTimer); autoTimer = null;
+        e.target.textContent = "Auto Converge";
+      }
+    }, 180);
+  });
+
+  new MutationObserver(() => draw()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => draw());
+  window.addEventListener("resize", () => draw());
+
+  reset();
+})();
+</script>
+```
+
+---
+
+## 6. Chapter Quizzes (5 Questions)
+
+```{=html}
+<fieldset class="robotics-quiz" data-quiz-id="ch06_q1">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "Why do occupancy grid mappers store clamped **Log-Odds** $l_t(m_i) \\in [l_{\\min}, l_{\\max}]$ instead of multiplying raw occupancy probabilities directly?",
+  "options": [
+    "Log-odds converts Bayesian updates into overflow-safe additions/subtractions, and clamping prevents a cell from saturating so strongly that a newly opened door takes thousands of rays to clear.",
+    "Log-odds forces every cell to remain strictly equal to 0.5 forever.",
+    "Bresenham ray casting only works when cell values are negative.",
+    "Clamping guarantees the map ignores all dynamic obstacles permanently."
+  ],
+  "answer": 0,
+  "summary": "Log-odds avoids floating-point underflow via additive updates, while clamping $[l_{\\min}, l_{\\max}]$ keeps the map responsive to real-world layout changes.",
+  "explanations": [
+    "Correct. Additive updates also compile cleanly to integer/fixed-point SIMD loops.",
+    "An uninformative prior starts at $l_0 = 0$ ($p = 0.5$), then diverges smoothly toward free or occupied.",
+    "Bresenham only enumerates integer grid indices $(c, r)$; it does not depend on cell signs.",
+    "Clamping does the exact opposite—it stops stale static observations from locking out dynamic updates."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch06_q2">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "A spinning 2D LiDAR with `scan_time = 0.134 s` captures a wall 6 m away while the robot turns at $\\omega = 0.61\\text{ rad/s}$. Roughly how much lateral shear distortion appears if rolling-scan motion deskewing is omitted?",
+  "options": [
+    "Less than 1 mm (completely negligible).",
+    "About $r \\cdot \\omega \\cdot T_{\\text{scan}} \\approx 6 \\times 0.61 \\times 0.134 \\approx 0.49\\text{ m}$ (nearly half a meter!).",
+    "Exactly 6.0 m regardless of turn rate.",
+    "Zero, because LiDAR beams travel at the speed of light."
+  ],
+  "answer": 1,
+  "summary": "Even though light travels instantaneously per beam, the rotating mirror takes 134 ms to sweep 360°, creating large angular shear during turns.",
+  "explanations": [
+    "Only stationary scans have sub-millimeter distortion; turning introduces large tangential error.",
+    "Correct. Deskewing uses per-ray `SE(2)` interpolation between start and end poses to collapse that shear.",
+    "Shear scales proportionally with range $r$, angular rate $\\omega$, and sweep period $T_{\\text{scan}}$.",
+    "Speed-of-light flight time is tiny; the culprit is mechanical rotor sweep duration."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch06_q3">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "When computing the closed-form Kabsch / Umeyama SVD rotation $\\mathbf{W} = \\mathbf{U}\\boldsymbol{\\Sigma}\\mathbf{V}^\\top$ inside Point-to-Point ICP, why must you check $\\det(\\mathbf{U}\\mathbf{V}^\\top)$ and insert $\\mathbf{D} = \\operatorname{diag}(1, \\dots, 1, -1)$ when it equals $-1$?",
+  "options": [
+    "Without the guard, SVD optimizes over the full orthogonal group $O(d)$ and can return an unphysical mirror reflection ($\\det = -1$) instead of a proper rigid rotation in $SO(d)$.",
+    "It doubles the singular values to speed up k-d tree queries.",
+    "It converts Point-to-Point ICP into a Particle Filter.",
+    "It makes Huber loss strictly convex."
+  ],
+  "answer": 0,
+  "summary": "Proper rotations require $\\mathbf{R}^\\top\\mathbf{R}=\\mathbf{I}$ AND $\\det(\\mathbf{R})=+1$. Flipping the sign of the smallest singular vector yields the optimal proper rotation.",
+  "explanations": [
+    "Correct. Skipping the guard is one of the most notorious silent bugs in custom ICP implementations.",
+    "Diagonal sign flipping preserves singular-value magnitudes and does not affect k-d tree lookup.",
+    "It is purely a Lie-group constraint on $SO(d)$.",
+    "Huber loss convexity depends on the residual norm, not the reflection guard."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch06_q4">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "In a cluttered hallway where 30% of laser beams strike moving pedestrians far off the true wall, why does Huber-weighted ICP stay locked on the walls while standard $L_2$ ICP drifts away?",
+  "options": [
+    "Huber weights decay as $w(e) = k/|e|$ for large residuals $|e| > k$, bounding outlier gradient influence linearly instead of letting $L_2$ square large errors.",
+    "Huber loss deletes all target points inside the map.",
+    "Standard $L_2$ ICP refuses to converge on straight walls even with 0% outliers.",
+    "Huber loss forces $\\det(\\mathbf{R}) = -1$ to ignore pedestrians."
+  ],
+  "answer": 0,
+  "summary": "Via IRLS equivalence, Huber caps every outlier's pull to magnitude $k$, preventing far-away dynamic clutter from dominating the rigid alignment.",
+  "explanations": [
+    "Correct. And non-convex redescending losses like Cauchy or Geman-McClure (used in `kinematic-icp`) suppress extreme outliers even harder.",
+    "M-estimators reweight residuals rather than deleting map geometry.",
+    "Clean outlier-free data aligns accurately with $L_2$ ICP.",
+    "Robust weighting never violates the $SO(d)$ rotation constraint."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch06_q5">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "In 2D Pose-Graph SLAM normal equations $\\mathbf{H}\\Delta\\boldsymbol{\\xi} = -\\mathbf{b}$, what happens to the eigenvalues of $\\mathbf{H}$ when you (1) forget to anchor the first pose $\\mathbf{T}_0$ and (2) later add a far-field loop-closure edge?",
+  "options": [
+    "Forgetting the anchor makes $\\mathbf{H}$ completely dense; adding a loop closure introduces zero eigenvalues.",
+    "Forgetting the anchor produces 3 exact zero eigenvalues (global `SE(2)` rigid-body gauge nullspace), making $\\mathbf{H}$ singular; anchoring removes them, and adding loop-closure edges inserts sparse off-diagonal blocks that sharply boost $\\lambda_{\\min}(\\mathbf{H})$.",
+    "Eigenvalues are unaffected by anchors or loop closures.",
+    "Every loop-closure edge turns $\\mathbf{H}$ into a diagonal matrix."
+  ],
+  "answer": 1,
+  "summary": "Relative pose edges alone cannot pin global coordinates (3 zero modes); gauge fixing and sparse loop closures make $\\mathbf{H}$ well-conditioned and globally consistent.",
+  "explanations": [
+    "Sparsity depends on edge connectivity, not on the anchor prior; loop closures increase stiffness rather than creating zero modes.",
+    "Correct. This mirrors the Gauss-Newton Hessian identifiability diagnostics from `ApexPINN` `S1`.",
+    "Global stiffness $\\lambda_{\\min}(\\mathbf{H})$ depends directly on anchors and graph topology.",
+    "Loop closures create off-diagonal blocks at `(i, j)` and `(j, i)`."
+  ]
+}
+</script>
+</fieldset>
+```

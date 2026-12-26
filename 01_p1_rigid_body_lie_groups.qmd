@@ -1,0 +1,1148 @@
+# Rigid-Body Geometry, Lie Groups, and Tangent-Space Calculus {#sec-p1-lie-groups}
+
+This chapter establishes the geometric foundation of the entire curriculum: **P1 — Spatial Rigid-Body Geometry and Lie Group Calculus**.
+
+If your primary background is Euclidean scientific machine learning—such as `ApexPINN` built with JAX and `Diffrax`—or systems programming in `RustForge-RL`, a natural first instinct is to pack a rigid body's pose into a flat vector $\mathbf{x} = [x, y, z, \phi, \theta, \psi]^\top \in \mathbb{R}^6$, integrate it with $\mathbf{x}_{k+1} = \mathbf{x}_k + \Delta t\,\dot{\mathbf{x}}$, and differentiate straight through it with `jax.grad`.
+
+**In three dimensions, that instinct breaks down catastrophically.** A large fraction of real-world robotics bugs—gimbal lock oscillations, filter overconfidence, broken interpolation across $\pm 180^\circ$, and singular optimization steps—trace directly back to treating a curved matrix manifold as a flat Euclidean vector space. Here we build $SO(2)$, $SE(2)$, $SO(3)$, and $SE(3)$ from first principles, aligned strictly with Lynch & Park (*Modern Robotics*, `resources/books/MR.pdf`, Ch. 3) and Joan Solà (*A micro Lie theory for state estimation in robotics*, `resources/books/sola_micro_lie_theory.pdf`, §2–§4).
+
+::: {.bridge-note}
+**Bridge from `ApexPINN` / `RustForge-RL` to Lie Group Manifolds:**
+In `ApexPINN`, latent thermal states $(h, w) \in \mathbb{R}^2$ form a vector space: adding, scaling, or linearly interpolating two valid states always yields another valid state, so `diffrax.Tsit5` can safely execute `y_next = y + dt * dy`. By contrast, 3D rotation matrices live in the **Special Orthogonal Group**
+$$SO(3) = \{\mathbf{R} \in \mathbb{R}^{3\times 3} \mid \mathbf{R}^\top \mathbf{R} = \mathbf{I},\; \det(\mathbf{R}) = +1\},$$
+a **curved 3D smooth manifold** embedded inside $\mathbb{R}^{3\times 3} \cong \mathbb{R}^9$. It is **not closed under addition**: $\mathbf{R}_1 + \mathbf{R}_2 \notin SO(3)$. Think of the Earth's surface ($S^2$): an aircraft cannot tunnel straight through the mantle along a Euclidean chord—it flies along a great-circle geodesic, while only *tangent velocities* obey linear vector addition.
+:::
+
+## Why Euclidean Intuition Fails in 3D Rotations
+
+Before introducing group theory, let us examine three concrete, reproducible mathematical failures that dismantle Euler-angle vectors and naive matrix addition.
+
+### Failure 1: Non-Commutativity of Finite 3D Rotations
+
+In the plane, rotations commute: $\mathbf{R}_{2D}(\alpha)\mathbf{R}_{2D}(\beta) = \mathbf{R}_{2D}(\beta)\mathbf{R}_{2D}(\alpha) = \mathbf{R}_{2D}(\alpha + \beta)$. That special property tricks people into assuming angles add like scalars. In 3D, **multiplication order determines the final orientation**:
+
+$$
+\mathbf{R}_x\!\left(\frac{\pi}{2}\right) = \begin{bmatrix}1 & 0 & 0\\ 0 & 0 & -1\\ 0 & 1 & 0\end{bmatrix}, \quad
+\mathbf{R}_y\!\left(\frac{\pi}{2}\right) = \begin{bmatrix}0 & 0 & 1\\ 0 & 1 & 0\\ -1 & 0 & 0\end{bmatrix}.
+$$
+
+Direct multiplication yields:
+$$
+\mathbf{R}_x\!\left(\frac{\pi}{2}\right)\mathbf{R}_y\!\left(\frac{\pi}{2}\right)
+= \begin{bmatrix}0 & 0 & 1\\ 1 & 0 & 0\\ 0 & 1 & 0\end{bmatrix}
+\;\neq\;
+\begin{bmatrix}0 & 1 & 0\\ 0 & 0 & -1\\ -1 & 0 & 0\end{bmatrix}
+= \mathbf{R}_y\!\left(\frac{\pi}{2}\right)\mathbf{R}_x\!\left(\frac{\pi}{2}\right).
+$$
+
+Because $SO(3)$ is non-abelian (non-commutative), no global "integrated angle vector" $\int \boldsymbol{\omega}(t)\,dt$ represents the true 3D orientation of a spinning body. Infinitesimal rotations commute only up to $O(\Delta t^2)$ terms.
+
+### Failure 2: Euler-Angle Gimbal Lock and Jacobian Rank Loss
+
+Parameterize orientation with ZYX Euler angles $\boldsymbol{\eta} = [\phi, \theta, \psi]^\top$ (roll $\phi$, pitch $\theta$, yaw $\psi$) via $\mathbf{R} = \mathbf{R}_z(\psi)\mathbf{R}_y(\theta)\mathbf{R}_x(\phi)$. The body-frame angular velocity $\boldsymbol{\omega}_b$ relates to the Euler-angle rates $\dot{\boldsymbol{\eta}}$ through $\boldsymbol{\omega}_b = \mathbf{E}(\boldsymbol{\eta})\dot{\boldsymbol{\eta}}$.
+
+<details class="derivation-details">
+<summary>Expand full derivation: ZYX Euler-rate Jacobian and Gimbal Lock proof</summary>
+<div class="derivation-body">
+
+By the chain rule of sequential rotations, each angular-rate axis is expressed in its own intermediate frame and must be rotated into the final body frame $\{b\}$ before summing:
+
+1. Yaw rate $\dot{\psi}$ about the fixed $z$-axis is rotated by $\mathbf{R}_x^\top(\phi)\mathbf{R}_y^\top(\theta)$;
+2. Pitch rate $\dot{\theta}$ about the intermediate $y'$-axis is rotated by $\mathbf{R}_x^\top(\phi)$;
+3. Roll rate $\dot{\phi}$ about the final $x''$-axis is already expressed in $\{b\}$.
+
+Summing all three contributions produces:
+$$
+\boldsymbol{\omega}_b = \mathbf{R}_x^\top(\phi)\mathbf{R}_y^\top(\theta)\begin{bmatrix}0\\0\\\dot{\psi}\end{bmatrix}
++ \mathbf{R}_x^\top(\phi)\begin{bmatrix}0\\\dot{\theta}\\0\end{bmatrix}
++ \begin{bmatrix}\dot{\phi}\\0\\0\end{bmatrix}
+= \underbrace{\begin{bmatrix}
+1 & 0 & -\sin\theta \\
+0 & \cos\phi & \sin\phi\cos\theta \\
+0 & -\sin\phi & \cos\phi\cos\theta
+\end{bmatrix}}_{\mathbf{E}(\phi,\theta,\psi)}
+\begin{bmatrix}\dot{\phi}\\\dot{\theta}\\\dot{\psi}\end{bmatrix}.
+$$
+
+Expanding the determinant along the first row yields:
+$$
+\det \mathbf{E}(\phi,\theta,\psi) = \cos^2\phi\cos\theta + \sin^2\phi\cos\theta = \cos\theta.
+$$
+
+At vertical pitch $\theta = \pm \frac{\pi}{2}$, $\cos\theta = 0$ and the mapping collapses to:
+$$
+\mathbf{E}\!\left(\phi, \frac{\pi}{2}, \psi\right) = \begin{bmatrix}
+1 & 0 & -1 \\
+0 & \cos\phi & 0 \\
+0 & -\sin\phi & 0
+\end{bmatrix}.
+$$
+
+Columns 1 and 3 are strictly collinear ($\mathbf{c}_3 = -\mathbf{c}_1$), so $\operatorname{rank}(\mathbf{E})$ drops from $3$ to $2$. Physically, the roll and yaw axes align, leaving the body-frame angular-velocity component perpendicular to $(0, \cos\phi, -\sin\phi)^\top$ completely unreachable by $\dot{\boldsymbol{\eta}}$. Inverting $\dot{\boldsymbol{\eta}} = \mathbf{E}^{-1}(\boldsymbol{\eta})\boldsymbol{\omega}_b$ introduces $\sec\theta = 1/\cos\theta$, which blows up to infinity as $\theta \to \pm 90^\circ$.
+
+</div>
+</details>
+
+Even far from pitch $\pm 90^\circ$, Euler angles suffer from **wrap discontinuities**: interpolating linearly from yaw $+179^\circ$ to $-179^\circ$ spins the robot $358^\circ$ the wrong way around instead of taking the $2^\circ$ shortest arc.
+
+### Failure 3: Determinant Collapse in Matrix Averaging and Euler Drift
+
+What if someone discards Euler angles and averages two rotation matrices directly in $\mathbb{R}^{3\times 3}$, $\bar{\mathbf{R}} = \frac{1}{2}(\mathbf{R}_1 + \mathbf{R}_2)$? Setting $\mathbf{R}_1 = \mathbf{I}$ and $\mathbf{R}_2 = \mathbf{R}_z(\Delta\theta)$ gives:
+$$
+\bar{\mathbf{R}} = \frac{1}{2}\begin{bmatrix}
+1+\cos\Delta\theta & -\sin\Delta\theta & 0 \\
+\sin\Delta\theta & 1+\cos\Delta\theta & 0 \\
+0 & 0 & 2
+\end{bmatrix}, \qquad
+\det(\bar{\mathbf{R}}) = \frac{(1+\cos\Delta\theta)^2 + \sin^2\Delta\theta}{4} = \cos^2\!\left(\frac{\Delta\theta}{2}\right).
+$$
+
+At $\Delta\theta = 180^\circ$, $\bar{\mathbf{R}} = \operatorname{diag}(0, 0, 1)$: **its determinant collapses to $0$, rank drops to $1$, and the entire $x$-$y$ plane vanishes.**
+
+Similarly, applying explicit forward Euler to the rigid-body attitude ODE $\dot{\mathbf{R}} = \mathbf{R}[\boldsymbol{\omega}_b]_\times$ gives:
+$$
+\mathbf{R}_{k+1} = \mathbf{R}_k + \Delta t\,\mathbf{R}_k[\boldsymbol{\omega}_b]_\times = \mathbf{R}_k(\mathbf{I} + \Delta t[\boldsymbol{\omega}_b]_\times).
+$$
+Because $\mathbf{I} + \Delta t[\boldsymbol{\omega}_b]_\times$ is merely a first-order truncation of the matrix exponential, its singular values equal $\sigma = \sqrt{1 + \Delta t^2\|\boldsymbol{\omega}_b\|^2} > 1$ (and $1$ along $\boldsymbol{\omega}_b$). Every integration step inflates the matrix, destroying orthogonality within seconds.
+
+The figure below reproduces all three Euclidean failure modes live in Python:
+
+```{python}
+#| label: fig-rotation-failures
+#| fig-cap: "Three fundamental failures of Euclidean methods on 3D rotations: (a) naive matrix averaging collapses det((R1+R2)/2) to 0 at 180 deg; (b) ZYX Euler-rate Jacobian loses rank at pitch ±90 deg (Gimbal Lock) with diverging condition number; (c) explicit forward Euler integration exponentially loses orthogonality, whereas SO(3) exponential integration preserves machine precision."
+import numpy as np
+import matplotlib.pyplot as plt
+from robotics_lab.plot_style import apply_style, PALETTE
+from robotics_lab.lie_se2_se3 import skew3, so3_exp
+
+apply_style(font_size=9.8)
+
+fig, axes = plt.subplots(1, 3, figsize=(13.8, 4.3), constrained_layout=True)
+
+# (a) Determinant collapse of naive Euclidean rotation averaging
+angles_deg = np.linspace(0.0, 180.0, 240)
+angles_rad = np.deg2rad(angles_deg)
+dets_euclid = np.array([
+    np.linalg.det(0.5 * (np.eye(3) + so3_exp(np.array([0.0, 0.0, th]))))
+    for th in angles_rad
+])
+
+ax = axes[0]
+ax.plot(angles_deg, dets_euclid, color=PALETTE["red"], lw=2.2,
+        label=r"Euclidean avg $\det\!\left(\frac{R_1+R_2}{2}\right)$")
+ax.axhline(1.0, color=PALETTE["teal"], ls="--", lw=2.0,
+           label=r"$SO(3)$ geodesic midpoint ($\det \equiv 1$)")
+ax.scatter([180.0], [0.0], color=PALETTE["red"], zorder=5, s=48)
+ax.annotate("Total collapse\nrank = 1, det = 0", xy=(180.0, 0.0), xytext=(98, 0.22),
+            arrowprops=dict(arrowstyle="->", color=PALETTE["red"], lw=1.2),
+            fontsize=8.5, color=PALETTE["red"], fontweight="bold")
+ax.set_title("(a) Linear Average Determinant Collapse")
+ax.set_xlabel(r"Angular gap $\Delta\theta$ (deg)")
+ax.set_ylabel(r"Determinant $\det(\bar{R})$")
+ax.set_xlim(0, 186)
+ax.set_ylim(-0.08, 1.14)
+ax.legend(loc="lower left", fontsize=8.2)
+
+# (b) ZYX Euler Jacobian determinant and condition number near Gimbal Lock
+pitch_deg = np.linspace(-89.0, 89.0, 400)
+pitch_rad = np.deg2rad(pitch_deg)
+phi_test = 0.45
+det_E = np.cos(pitch_rad)
+cond_E = []
+for th in pitch_rad:
+    cp, sp = np.cos(phi_test), np.sin(phi_test)
+    ct, st = np.cos(th), np.sin(th)
+    E = np.array([
+        [1.0, 0.0, -st],
+        [0.0, cp, sp * ct],
+        [0.0, -sp, cp * ct],
+    ])
+    cond_E.append(np.linalg.cond(E))
+cond_E = np.array(cond_E)
+
+ax = axes[1]
+l1, = ax.plot(pitch_deg, det_E, color=PALETTE["blue"], lw=2.2,
+              label=r"$|\det E(\theta)| = |\cos\theta|$")
+ax.set_title("(b) ZYX Euler Gimbal Lock Singularity")
+ax.set_xlabel(r"Pitch angle $\theta$ (deg)")
+ax.set_ylabel(r"$|\det E(\theta)|$", color=PALETTE["blue"])
+ax.tick_params(axis="y", labelcolor=PALETTE["blue"])
+ax.set_ylim(-0.05, 1.14)
+ax.axvline(-90, color=PALETTE["slate"], ls=":", lw=1.2)
+ax.axvline(90, color=PALETTE["slate"], ls=":", lw=1.2)
+
+ax2 = ax.twinx()
+ax2.spines["top"].set_visible(False)
+l2, = ax2.plot(pitch_deg, cond_E, color=PALETTE["orange"], lw=2.0, ls="--",
+               label=r"Condition number $\kappa(E)$")
+ax2.set_yscale("log")
+ax2.set_ylabel(r"Condition number $\kappa(E)$ (log)", color=PALETTE["orange"])
+ax2.tick_params(axis="y", labelcolor=PALETTE["orange"])
+ax.legend(handles=[l1, l2], loc="lower center", fontsize=8.1)
+ax.text(0.0, 0.56, r"$\theta \to \pm 90^\circ$" + "\n" + r"$\kappa(E) \to \infty$",
+        ha="center", fontsize=8.4, color=PALETTE["orange"],
+        bbox=dict(boxstyle="round,pad=0.25", fc="#fff7ed", ec=PALETTE["orange"], alpha=0.92))
+
+# (c) Orthogonality drift under forward Euler vs SO(3) exponential integration
+dt = 0.02
+steps = 600
+omega_b = np.array([0.8, -1.3, 1.1])
+R_euler = np.eye(3)
+R_lie = np.eye(3)
+err_euler = np.zeros(steps)
+err_lie = np.zeros(steps)
+t_arr = np.arange(steps) * dt
+I3 = np.eye(3)
+W_dt = skew3(omega_b * dt)
+dR_lie = so3_exp(omega_b * dt)
+
+for k in range(steps):
+    err_euler[k] = np.linalg.norm(R_euler.T @ R_euler - I3, ord="fro")
+    err_lie[k] = np.linalg.norm(R_lie.T @ R_lie - I3, ord="fro")
+    R_euler = R_euler + R_euler @ W_dt
+    R_lie = R_lie @ dR_lie
+
+ax = axes[2]
+ax.semilogy(t_arr, np.maximum(err_euler, 1e-17), color=PALETTE["orange"], lw=2.2,
+            label=r"Forward Euler: $R_k(I+\Delta t[\omega]_\times)$")
+ax.semilogy(t_arr, np.maximum(err_lie, 1e-17), color=PALETTE["teal"], lw=2.2,
+            label=r"$SO(3)$ Exp: $R_k\exp([\omega\Delta t]_\times)$")
+ax.set_title("(c) 600-Step Attitude Orthogonality Drift")
+ax.set_xlabel("Simulation time $t$ (s)")
+ax.set_ylabel(r"Orthogonality error $\|R^\top R - I\|_F$")
+ax.set_ylim(1e-17, 1e3)
+ax.legend(loc="center right", fontsize=7.9)
+ax.annotate(f"Drift reaches\n{err_euler[-1]:.1f} in 12 s", xy=(11.5, err_euler[-1]),
+            xytext=(4.1, 1.8),
+            arrowprops=dict(arrowstyle="->", color=PALETTE["orange"], lw=1.2),
+            fontsize=8.2, color=PALETTE["orange"], fontweight="bold")
+
+plt.show()
+```
+
+Panel (c) tells the entire story in one glance: over just 600 integration steps ($\Delta t = 0.02\text{ s}$, 12 seconds total), forward Euler drifts completely off $SO(3)$, while Lie-group exponential integration stays pinned near IEEE 754 double-precision machine epsilon ($\sim 10^{-15}$).
+
+---
+
+## Matrix Lie Groups and Lie Algebras: $SO(2)$, $SE(2)$, $SO(3)$, $SE(3)$
+
+The remedy is principled and clean: **keep poses on the curved Lie group $\mathcal{G}$, perform linear arithmetic, differentiation, and covariance modeling exclusively in the flat tangent space (the Lie algebra $\mathfrak{g}$), map back to the manifold with $\exp: \mathfrak{g} \to \mathcal{G}$, and lift pose differences back to the tangent space with $\log: \mathcal{G} \to \mathfrak{g}$.**
+
+### Axioms and Taxonomy
+
+A **matrix Lie group** $\mathcal{G} \subset GL(n, \mathbb{R})$ satisfies two compatible structures:
+
+1. **Algebraic (Group)**: closed under matrix multiplication ($\mathbf{X}, \mathbf{Y} \in \mathcal{G} \implies \mathbf{XY} \in \mathcal{G}$), associative, contains the identity $\mathbf{I}$, and every element has an inverse $\mathbf{X}^{-1} \in \mathcal{G}$.
+2. **Geometric (Smooth Manifold)**: locally diffeomorphic to $\mathbb{R}^m$ ($m$ is the degrees of freedom, DoF), and both multiplication and inversion are smooth maps.
+
+The **Lie algebra** $\mathfrak{g} = \mathcal{T}_{\mathbf{I}}\mathcal{G}$ is the tangent space at the identity $\mathbf{I}$. Because velocity vectors of all smooth curves $\mathbf{X}(t) \in \mathcal{G}$ passing through $\mathbf{X}(0) = \mathbf{I}$ reside in $\mathfrak{g}$, it is a genuine Euclidean vector space isomorphic to $\mathbb{R}^m$ via the `hat` ($^\wedge$) and `vee` ($^\vee$) operators.
+
+| Lie Group $\mathcal{G}$ | Physical Meaning | DoF $m$ | Matrix Form | Lie Algebra $\mathfrak{g}$ | Tangent Vector $\boldsymbol{\tau} \in \mathbb{R}^m$ |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| $SO(2)$ | Planar rotation | 1 | $2\times 2$ orthogonal | $\begin{bmatrix}0 & -\theta\\ \theta & 0\end{bmatrix}$ | $[\theta]$ |
+| $SE(2)$ | Planar rigid pose | 3 | $3\times 3$ homogeneous | $\begin{bmatrix}[\omega]_\times & \mathbf{v}\\ \mathbf{0}^\top & 0\end{bmatrix}$ | $[v_x, v_y, \omega]^\top$ (`lie_se2_se3`) |
+| $SO(3)$ | 3D rotation | 3 | $3\times 3$ orthogonal | $[\boldsymbol{\omega}]_\times \in \mathfrak{so}(3)$ | $\boldsymbol{\omega} = [\omega_x, \omega_y, \omega_z]^\top$ |
+| $SE(3)$ | 3D rigid pose | 6 | $4\times 4$ homogeneous | $\begin{bmatrix}[\boldsymbol{\omega}]_\times & \mathbf{v}\\ \mathbf{0}^\top & 0\end{bmatrix}$ | $\boldsymbol{\xi} = [\boldsymbol{\omega}^\top, \mathbf{v}^\top]^\top$ |
+
+> **Critical Convention Check (Avoid Silent Block-Swap Bugs!):** Two ordering conventions exist for the 6D twist vector $\boldsymbol{\xi} \in \mathbb{R}^6$:
+> - **This book, `robotics_lab.lie_se2_se3`, `HW1`, and `ModernRobotics` (Lynch & Park)**: angular part first, linear part second: $\boldsymbol{\xi} = [\boldsymbol{\omega}^\top, \mathbf{v}^\top]^\top$.
+> - **Solà (`sola_micro_lie_theory.pdf`) and Barfoot (*SER*)**: linear part first, angular part second: $[\boldsymbol{\rho}^\top, \boldsymbol{\theta}^\top]^\top$.
+>
+> The $4\times 4$ matrix representation $\boldsymbol{\xi}^\wedge = \begin{bmatrix}[\boldsymbol{\omega}]_\times & \mathbf{v}\\ \mathbf{0}^\top & 0\end{bmatrix}$ is **identical across every textbook**; only the flattened vector ordering and the block layout of the $6\times 6$ Adjoint matrix swap. Always verify the convention before integrating an external library.
+
+### `SO(2)` and `SE(2)`: From Planar Circles to Planar Screws
+
+Differentiating $\mathbf{R}(t)^\top\mathbf{R}(t) = \mathbf{I}$ at $\mathbf{R}(0)=\mathbf{I}$ gives $\dot{\mathbf{R}}(0)^\top + \dot{\mathbf{R}}(0) = \mathbf{0}$, so $\mathfrak{so}(2)$ consists of $2\times 2$ skew-symmetric matrices. Its exponential and logarithm maps are:
+$$
+\exp\!\begin{bmatrix}0 & -\theta\\ \theta & 0\end{bmatrix} = \begin{bmatrix}\cos\theta & -\sin\theta\\ \sin\theta & \cos\theta\end{bmatrix}, \qquad
+\log(\mathbf{R})^\vee = \operatorname{atan2}(R_{21}, R_{11}).
+$$
+
+For planar rigid poses in $SE(2)$ driven by a constant body twist $\boldsymbol{\xi} = [v_x, v_y, \omega]^\top$ (forward velocity, lateral velocity, yaw rate), the $3\times 3$ matrix exponential is:
+$$
+\exp\!\begin{bmatrix}0 & -\omega & v_x\\ \omega & 0 & v_y\\ 0 & 0 & 0\end{bmatrix}
+= \begin{bmatrix}\mathbf{R}(\omega) & \mathbf{V}(\omega)\mathbf{v}\\ \mathbf{0}^\top & 1\end{bmatrix},
+\qquad
+\mathbf{V}(\omega) = \begin{bmatrix}\dfrac{\sin\omega}{\omega} & -\dfrac{1-\cos\omega}{\omega}\\[8pt] \dfrac{1-\cos\omega}{\omega} & \dfrac{\sin\omega}{\omega}\end{bmatrix}.
+$$
+
+Notice that **the translation block is NOT simply $\mathbf{v}$**: $\mathbf{V}(\omega)$ integrates the continuous bending of the velocity vector as the body turns, yielding the exact chord of a circular arc. When $|\omega| < 10^{-8}$, dividing by $\omega$ triggers catastrophic cancellation, so we switch to the second-order Taylor expansion:
+$$
+\mathbf{V}(\omega) \approx \begin{bmatrix}1 & -\frac{\omega}{2}\\ \frac{\omega}{2} & 1\end{bmatrix} \qquad (|\omega| < 10^{-8}).
+$$
+In the interactive `<canvas>` sandbox at the end of this chapter, you will directly drag $\Delta t$ and $\omega$ to watch naive Euler spiral off the circle while `se2_exp` locks onto the exact arc.
+
+### `SO(3)`: `hat`/`vee`, Rodrigues' Formula, and the $\theta = \pi$ Singularity
+
+For $\mathbf{R}(t) \in SO(3)$, differentiating $\mathbf{R}^\top\mathbf{R} = \mathbf{I}$ implies $\mathbf{R}^\top\dot{\mathbf{R}}$ is skew-symmetric. Define the linear isomorphism `hat` ($[\cdot]_\times$) and its inverse `vee` ($(\cdot)^\vee$):
+$$
+\boldsymbol{\omega} = \begin{bmatrix}\omega_1\\ \omega_2\\ \omega_3\end{bmatrix}
+\;\underset{\vee}{\overset{\wedge}{\rightleftharpoons}}\;
+[\boldsymbol{\omega}]_\times = \begin{bmatrix}
+0 & -\omega_3 & \omega_2 \\
+\omega_3 & 0 & -\omega_1 \\
+-\omega_2 & \omega_1 & 0
+\end{bmatrix}.
+$$
+Key algebraic identities: $[\boldsymbol{\omega}]_\times \mathbf{p} = \boldsymbol{\omega} \times \mathbf{p}$, and for any $\mathbf{R} \in SO(3)$, $[\mathbf{R}\boldsymbol{\omega}]_\times = \mathbf{R}[\boldsymbol{\omega}]_\times \mathbf{R}^\top$.
+
+Factoring $\boldsymbol{\omega} = \theta\hat{\boldsymbol{\omega}}$ with $\theta = \|\boldsymbol{\omega}\|_2$ and $\|\hat{\boldsymbol{\omega}}\|_2 = 1$, **Rodrigues' formula** computes the matrix exponential in closed form:
+$$
+\operatorname{Exp}(\boldsymbol{\omega}) = \exp([\boldsymbol{\omega}]_\times) = \mathbf{I} + \sin\theta\,[\hat{\boldsymbol{\omega}}]_\times + (1 - \cos\theta)\,[\hat{\boldsymbol{\omega}}]_\times^2.
+$$
+
+<details class="derivation-details">
+<summary>Expand full derivation: Matrix power series to Rodrigues' formula and Taylor fallback</summary>
+<div class="derivation-body">
+
+Apply the vector triple-product identity $\mathbf{a} \times (\mathbf{b} \times \mathbf{c}) = \mathbf{b}(\mathbf{a}\cdot\mathbf{c}) - \mathbf{c}(\mathbf{a}\cdot\mathbf{b})$ to compute $[\hat{\boldsymbol{\omega}}]_\times^2$:
+$$
+[\hat{\boldsymbol{\omega}}]_\times^2 \mathbf{p} = \hat{\boldsymbol{\omega}} \times (\hat{\boldsymbol{\omega}} \times \mathbf{p}) = (\hat{\boldsymbol{\omega}}^\top\mathbf{p})\hat{\boldsymbol{\omega}} - \|\hat{\boldsymbol{\omega}}\|^2\mathbf{p} = (\hat{\boldsymbol{\omega}}\hat{\boldsymbol{\omega}}^\top - \mathbf{I})\mathbf{p}.
+$$
+Left-multiplying once more by $[\hat{\boldsymbol{\omega}}]_\times$ and using $\hat{\boldsymbol{\omega}} \times \hat{\boldsymbol{\omega}} = \mathbf{0}$ yields the **characteristic reduction law**:
+$$
+[\hat{\boldsymbol{\omega}}]_\times^3 = -[\hat{\boldsymbol{\omega}}]_\times, \qquad [\hat{\boldsymbol{\omega}}]_\times^4 = -[\hat{\boldsymbol{\omega}}]_\times^2, \quad \dots
+$$
+Substitute into the matrix exponential series and group odd and even powers:
+$$
+\begin{aligned}
+\exp(\theta[\hat{\boldsymbol{\omega}}]_\times)
+&= \mathbf{I} + \theta[\hat{\boldsymbol{\omega}}]_\times + \frac{\theta^2}{2!}[\hat{\boldsymbol{\omega}}]_\times^2 + \frac{\theta^3}{3!}[\hat{\boldsymbol{\omega}}]_\times^3 + \frac{\theta^4}{4!}[\hat{\boldsymbol{\omega}}]_\times^4 + \cdots \\
+&= \mathbf{I} + \underbrace{\left(\theta - \frac{\theta^3}{3!} + \frac{\theta^5}{5!} - \cdots\right)}_{\sin\theta}[\hat{\boldsymbol{\omega}}]_\times
++ \underbrace{\left(\frac{\theta^2}{2!} - \frac{\theta^4}{4!} + \frac{\theta^6}{6!} - \cdots\right)}_{1 - \cos\theta}[\hat{\boldsymbol{\omega}}]_\times^2.
+\end{aligned}
+$$
+**Small-angle protection ($\theta < 10^{-8}$):** never normalize $\boldsymbol{\omega}/\theta$ near zero. Truncate the original unnormalized series directly:
+$$
+\exp([\boldsymbol{\omega}]_\times) \approx \mathbf{I} + [\boldsymbol{\omega}]_\times + \frac{1}{2}[\boldsymbol{\omega}]_\times^2,
+$$
+whose truncation error is $O(\theta^3) < 10^{-24}$, eight orders of magnitude below IEEE 754 double precision ($\epsilon_{\text{mach}} \approx 2.2\times 10^{-16}$).
+
+</div>
+</details>
+
+To invert Rodrigues' formula with $\operatorname{Log}: SO(3) \to \mathbb{R}^3$, take the trace and skew-symmetric part:
+- $\operatorname{tr}(\mathbf{R}) = 1 + 2\cos\theta \implies \theta = \arccos\!\left(\operatorname{clip}\!\left(\frac{\operatorname{tr}(\mathbf{R}) - 1}{2},\, -1,\, 1\right)\right)$;
+- $\mathbf{R} - \mathbf{R}^\top = 2\sin\theta\,[\hat{\boldsymbol{\omega}}]_\times \implies \boldsymbol{\omega} = \dfrac{\theta}{2\sin\theta}(\mathbf{R} - \mathbf{R}^\top)^\vee$.
+
+<details class="derivation-details">
+<summary>Expand full derivation: Handling both singularities of so3_log (θ ≈ 0 and θ ≈ π)</summary>
+<div class="derivation-body">
+
+The denominator $\sin\theta$ vanishes at both $\theta = 0$ and $\theta = \pi$, so a production-grade `so3_log` must guard both boundaries:
+
+1. **Identity boundary ($\theta < 10^{-8}$):** since $\lim_{\theta\to 0}\frac{\theta}{\sin\theta} = 1$,
+   $$\boldsymbol{\omega} \approx \frac{1}{2}(\mathbf{R} - \mathbf{R}^\top)^\vee.$$
+   (Higher accuracy uses $\frac{\theta}{2\sin\theta} \approx \frac{1}{2}\!\left(1 + \frac{\theta^2}{6}\right)$.)
+
+2. **Half-turn boundary ($|\pi - \theta| < 10^{-5}$):** at $\theta = \pi$, $\mathbf{R} - \mathbf{R}^\top = \mathbf{0}$ erases the axis entirely, but $\mathbf{R}$ becomes **symmetric orthogonal**:
+   $$\mathbf{R} = \mathbf{I} + 2[\hat{\boldsymbol{\omega}}]_\times^2 = \mathbf{I} + 2(\hat{\boldsymbol{\omega}}\hat{\boldsymbol{\omega}}^\top - \mathbf{I}) = 2\hat{\boldsymbol{\omega}}\hat{\boldsymbol{\omega}}^\top - \mathbf{I}.$$
+   Therefore the outer product is recovered directly from the symmetric part: $\hat{\boldsymbol{\omega}}\hat{\boldsymbol{\omega}}^\top = \frac{1}{2}(\mathbf{R} + \mathbf{I})$.
+   - Extract magnitudes from the diagonal: $|\hat{\omega}_i| = \sqrt{\max\!\left(\frac{R_{ii} + 1}{2},\, 0\right)}$;
+   - Pick the **largest** diagonal index $k = \arg\max_i |\hat{\omega}_i|$ (guaranteeing $|\hat{\omega}_k| \ge 1/\sqrt{3} \approx 0.577$, completely eliminating division by zero!) and fix $\hat{\omega}_k > 0$;
+   - Recover the sign of each remaining component $j \neq k$ from $R_{kj} + R_{jk} = 4\hat{\omega}_k\hat{\omega}_j$: negate $\hat{\omega}_j$ whenever $R_{kj} + R_{jk} < 0$;
+   - Renormalize $\hat{\boldsymbol{\omega}}$ and return $\boldsymbol{\omega} = \theta\hat{\boldsymbol{\omega}}$. (Note that $+\pi\hat{\boldsymbol{\omega}}$ and $-\pi\hat{\boldsymbol{\omega}}$ map to the exact same matrix $\mathbf{R}$, reflecting the double-cover topology of $SO(3)$.)
+
+</div>
+</details>
+
+### `SE(3)`: Screw Matrix Exponential, Left Jacobian $\mathbf{G}(\theta)$, and Adjoint $\operatorname{Ad}_{\mathbf{T}}$
+
+A 3D rigid-body pose is $\mathbf{T} = \begin{bmatrix}\mathbf{R} & \mathbf{p}\\ \mathbf{0}^\top & 1\end{bmatrix} \in SE(3)$, parameterized in the Lie algebra $\mathfrak{se}(3)$ by the 6D twist vector $\boldsymbol{\xi} = [\boldsymbol{\omega}^\top, \mathbf{v}^\top]^\top \in \mathbb{R}^6$:
+$$
+\boldsymbol{\xi}^\wedge = \begin{bmatrix}[\boldsymbol{\omega}]_\times & \mathbf{v}\\ \mathbf{0}^\top & 0\end{bmatrix} \in \mathfrak{se}(3).
+$$
+Its matrix exponential `se3_exp` takes the remarkably compact closed form:
+$$
+\operatorname{Exp}(\boldsymbol{\xi}) = \exp(\boldsymbol{\xi}^\wedge) = \begin{bmatrix}
+\mathbf{R} & \mathbf{J}_l(\boldsymbol{\omega})\mathbf{v} \\
+\mathbf{0}^\top & 1
+\end{bmatrix},
+\qquad
+\mathbf{R} = \operatorname{Exp}(\boldsymbol{\omega}),
+$$
+where the $3\times 3$ coupling matrix is precisely the **left Jacobian of $SO(3)$**, $\mathbf{J}_l(\boldsymbol{\omega})$ (denoted $\mathbf{G}(\theta)\theta$ in `MR.pdf`):
+$$
+\mathbf{J}_l(\boldsymbol{\omega}) = \mathbf{I} + \frac{1 - \cos\theta}{\theta^2}[\boldsymbol{\omega}]_\times + \frac{\theta - \sin\theta}{\theta^3}[\boldsymbol{\omega}]_\times^2, \qquad \theta = \|\boldsymbol{\omega}\|_2.
+$$
+
+<details class="derivation-details">
+<summary>Expand full derivation: Block-power series for se3_exp and screw geometry</summary>
+<div class="derivation-body">
+
+Every integer power $n \ge 1$ of $\boldsymbol{\xi}^\wedge$ preserves its upper-triangular block form:
+$$
+(\boldsymbol{\xi}^\wedge)^n = \begin{bmatrix}[\boldsymbol{\omega}]_\times & \mathbf{v}\\ \mathbf{0}^\top & 0\end{bmatrix}^n
+= \begin{bmatrix}[\boldsymbol{\omega}]_\times^n & [\boldsymbol{\omega}]_\times^{n-1}\mathbf{v}\\ \mathbf{0}^\top & 0\end{bmatrix}.
+$$
+Substituting into the exponential series isolates the upper-right $3\times 1$ translation block:
+$$
+\mathbf{p} = \left(\sum_{n=1}^{\infty} \frac{1}{n!}[\boldsymbol{\omega}]_\times^{n-1}\right)\mathbf{v}
+= \left(\mathbf{I} + \frac{1}{2!}[\boldsymbol{\omega}]_\times + \frac{1}{3!}[\boldsymbol{\omega}]_\times^2 + \frac{1}{4!}[\boldsymbol{\omega}]_\times^3 + \cdots\right)\mathbf{v}.
+$$
+For $\theta < 10^{-8}$, truncating directly yields $\mathbf{J}_l(\boldsymbol{\omega}) \approx \mathbf{I} + \frac{1}{2}[\boldsymbol{\omega}]_\times + \frac{1}{6}[\boldsymbol{\omega}]_\times^2$, which reduces smoothly to pure translation $\mathbf{p} = \mathbf{v}$ at $\boldsymbol{\omega} = \mathbf{0}$. For general $\theta$, factoring $\hat{\boldsymbol{\omega}} = \boldsymbol{\omega}/\theta$ and applying $[\hat{\boldsymbol{\omega}}]_\times^3 = -[\hat{\boldsymbol{\omega}}]_\times$ collects:
+- coefficient of $[\hat{\boldsymbol{\omega}}]_\times$: $\frac{1}{\theta}\left(\frac{\theta^2}{2!} - \frac{\theta^4}{4!} + \cdots\right) = \frac{1-\cos\theta}{\theta}$;
+- coefficient of $[\hat{\boldsymbol{\omega}}]_\times^2$: $\frac{1}{\theta}\left(\frac{\theta^3}{3!} - \frac{\theta^5}{5!} + \cdots\right) = \frac{\theta-\sin\theta}{\theta}$.
+
+**Chasles–Mozzi Theorem:** every 3D rigid displacement can be realized as a single **screw motion**—rotating by angle $\theta$ around a fixed spatial screw axis $\mathcal{S} = [\hat{\boldsymbol{\omega}}^\top, \mathbf{v}_0^\top]^\top$ while translating along that axis by pitch distance $h\theta$, where $h = \hat{\boldsymbol{\omega}}^\top\mathbf{v}_0$.
+
+The inverse map `se3_log(T)` follows immediately: compute $\boldsymbol{\omega} = \operatorname{Log}(\mathbf{R})$, then solve the $3\times 3$ linear system $\mathbf{J}_l(\boldsymbol{\omega})\mathbf{v} = \mathbf{p}$ via `np.linalg.solve` (or the closed-form $\mathbf{J}_l^{-1}$).
+
+</div>
+</details>
+
+Finally, how do we transform a spatial velocity twist between frames? Given $\mathbf{T}_{sb} = \begin{bmatrix}\mathbf{R} & \mathbf{p}\\ \mathbf{0}^\top & 1\end{bmatrix} \in SE(3)$, equating $\dot{\mathbf{T}}_{sb} = \mathbf{T}_{sb}\mathcal{V}_b^\wedge = \mathcal{V}_s^\wedge\mathbf{T}_{sb}$ yields the conjugation $\mathcal{V}_s^\wedge = \mathbf{T}_{sb}\mathcal{V}_b^\wedge\mathbf{T}_{sb}^{-1}$. In 6D vector coordinates $[\boldsymbol{\omega}^\top, \mathbf{v}^\top]^\top$, this linear map is the **$6\times 6$ Adjoint representation**:
+$$
+\operatorname{Ad}_{\mathbf{T}} = \begin{bmatrix}
+\mathbf{R} & \mathbf{0}_{3\times 3} \\
+[\mathbf{p}]_\times \mathbf{R} & \mathbf{R}
+\end{bmatrix},
+\qquad
+\mathcal{V}_s = \operatorname{Ad}_{\mathbf{T}_{sb}}\mathcal{V}_b,
+\qquad
+\operatorname{Ad}_{\mathbf{T}^{-1}} = \operatorname{Ad}_{\mathbf{T}}^{-1} = \begin{bmatrix}
+\mathbf{R}^\top & \mathbf{0} \\
+-\mathbf{R}^\top[\mathbf{p}]_\times & \mathbf{R}^\top
+\end{bmatrix}.
+$$
+Two homomorphism identities govern both Chapter 02 (PoE kinematics & Jacobians) and Chapter 05 (ES-EKF covariance propagation):
+$$
+\mathbf{T}\operatorname{Exp}(\boldsymbol{\xi})\mathbf{T}^{-1} = \operatorname{Exp}(\operatorname{Ad}_{\mathbf{T}}\boldsymbol{\xi}), \qquad
+\operatorname{Ad}_{\mathbf{T}_1\mathbf{T}_2} = \operatorname{Ad}_{\mathbf{T}_1}\operatorname{Ad}_{\mathbf{T}_2}.
+$$
+
+The next figure contrasts an $SE(3)$ screw geodesic against naive linear translation + Euler-angle interpolation (across a $\pm 180^\circ$ yaw wrap!), alongside a top-down $SE(2)$ view comparing exponential twist integration against forward Euler:
+
+```{python}
+#| label: fig-se3-screw-vs-euler
+#| fig-cap: "Lie-group screw geodesics vs naive Euclidean interpolation/integration: (a) in 3D, the SE(3) geodesic performs smooth rigid rotation and translation around a fixed screw axis, while linear translation + Euler interpolation twists severely across the ±180 deg yaw boundary; (b) in SE(2), constant body-twist exponential integration lands squarely on the true circular arc, whereas forward Euler spirals outward."
+import numpy as np
+import matplotlib.pyplot as plt
+from robotics_lab.plot_style import apply_style, PALETTE
+from robotics_lab.lie_se2_se3 import so3_exp, se3_exp, se3_log, se2_exp
+
+apply_style(font_size=9.6)
+
+def rot_from_zyx(roll, pitch, yaw):
+    return (
+        so3_exp(np.array([0.0, 0.0, yaw]))
+        @ so3_exp(np.array([0.0, pitch, 0.0]))
+        @ so3_exp(np.array([roll, 0.0, 0.0]))
+    )
+
+def draw_frame_3d(ax, T, length=0.33, alpha=0.95):
+    o = T[:3, 3]
+    colors = [PALETTE["red"], PALETTE["green"], PALETTE["blue"]]
+    for i in range(3):
+        d = T[:3, i] * length
+        ax.plot([o[0], o[0] + d[0]], [o[1], o[1] + d[1]], [o[2], o[2] + d[2]],
+                color=colors[i], lw=1.8, alpha=alpha)
+
+fig = plt.figure(figsize=(13.6, 5.2), constrained_layout=True)
+ax3d = fig.add_subplot(1, 2, 1, projection="3d")
+ax2d = fig.add_subplot(1, 2, 2)
+
+# (a) SE(3) Screw geodesic vs Naive linear translation + ZYX Euler interpolation
+eul0 = np.deg2rad([10.0, -15.0, 155.0])
+eul1 = np.deg2rad([55.0, 40.0, -145.0])  # crosses +-180 deg yaw wrap
+T0 = np.eye(4); T0[:3, :3] = rot_from_zyx(*eul0); T0[:3, 3] = np.array([0.0, 0.0, 0.0])
+T1 = np.eye(4); T1[:3, :3] = rot_from_zyx(*eul1); T1[:3, 3] = np.array([1.8, 1.4, 1.1])
+
+xi_rel = se3_log(np.linalg.inv(T0) @ T1)
+alphas = np.linspace(0.0, 1.0, 60)
+pts_screw = np.array([(T0 @ se3_exp(a * xi_rel))[:3, 3] for a in alphas])
+pts_lin = np.array([(1.0 - a) * T0[:3, 3] + a * T1[:3, 3] for a in alphas])
+
+# Space-frame screw axis from xi_s = se3_log(T1 @ T0^{-1})
+xi_s = se3_log(T1 @ np.linalg.inv(T0))
+omega_s, v_s = xi_s[:3], xi_s[3:]
+th_s = np.linalg.norm(omega_s)
+w_hat = omega_s / th_s
+v_hat = v_s / th_s
+q_axis = np.cross(w_hat, v_hat)
+axis_pts = np.array([q_axis + s * w_hat for s in np.linspace(-1.3, 1.8, 2)])
+
+ax3d.plot(pts_screw[:, 0], pts_screw[:, 1], pts_screw[:, 2],
+          color=PALETTE["teal"], lw=2.4, label=r"$SE(3)$ screw geodesic")
+ax3d.plot(pts_lin[:, 0], pts_lin[:, 1], pts_lin[:, 2],
+          color=PALETTE["orange"], lw=2.0, ls="--", label=r"Linear pos + Euler (wraps $\pm\pi$)")
+ax3d.plot(axis_pts[:, 0], axis_pts[:, 1], axis_pts[:, 2],
+          color=PALETTE["purple"], lw=1.6, ls=":", label=r"Spatial screw axis $\mathcal{S}$")
+
+for idx in [0, 15, 30, 45, 59]:
+    a = alphas[idx]
+    T_s = T0 @ se3_exp(a * xi_rel)
+    draw_frame_3d(ax3d, T_s, length=0.33, alpha=0.95)
+    if idx in (15, 30, 45):
+        eul_a = (1.0 - a) * eul0 + a * eul1
+        T_e = np.eye(4); T_e[:3, :3] = rot_from_zyx(*eul_a); T_e[:3, 3] = pts_lin[idx]
+        draw_frame_3d(ax3d, T_e, length=0.22, alpha=0.42)
+
+ax3d.text(T0[0, 3], T0[1, 3], T0[2, 3] - 0.28, "$T_0$", fontsize=10, fontweight="bold")
+ax3d.text(T1[0, 3], T1[1, 3], T1[2, 3] + 0.18, "$T_1$", fontsize=10, fontweight="bold")
+ax3d.set_title(r"(a) 3D Interpolation: $SE(3)$ Screw vs Euler")
+ax3d.set_xlabel("X (m)")
+ax3d.set_ylabel("Y (m)")
+ax3d.set_zlabel("Z (m)")
+ax3d.view_init(elev=22, azim=-48)
+ax3d.legend(loc="upper left", fontsize=8.0)
+
+# (b) SE(2) constant body-twist exponential integration vs naive Euler vs linear interp
+v_body, w_body = 1.6, 0.9
+dt = 0.28
+N = 20
+T_exact = np.eye(3)
+poses_exp = [T_exact.copy()]
+x_e, y_e, th_e = 0.0, 0.0, 0.0
+poses_euler = [(x_e, y_e, th_e)]
+dT_step = se2_exp(np.array([v_body * dt, 0.0, w_body * dt]))
+for _ in range(N):
+    T_exact = T_exact @ dT_step
+    poses_exp.append(T_exact.copy())
+    x_e += v_body * np.cos(th_e) * dt
+    y_e += v_body * np.sin(th_e) * dt
+    th_e += w_body * dt
+    poses_euler.append((x_e, y_e, th_e))
+
+ts_cont = np.linspace(0.0, N * dt, 240)
+arc_pts = np.array([se2_exp(np.array([v_body * t, 0.0, w_body * t]))[:2, 2] for t in ts_cont])
+exp_pts = np.array([T[:2, 2] for T in poses_exp])
+euler_pts = np.array([[p[0], p[1]] for p in poses_euler])
+radius = v_body / w_body
+
+ax2d.plot(arc_pts[:, 0], arc_pts[:, 1], color=PALETTE["slate"], lw=1.6, ls=":",
+          label=rf"Exact arc ($R = v/\omega = {radius:.2f}$ m)")
+ax2d.plot(exp_pts[:, 0], exp_pts[:, 1], "o-", color=PALETTE["teal"], lw=2.0, ms=4.5,
+          label=r"$SE(2)$ Exp $\exp(\xi\Delta t)$")
+ax2d.plot(euler_pts[:, 0], euler_pts[:, 1], "s--", color=PALETTE["orange"], lw=1.8, ms=4.0,
+          label=r"Naive forward Euler ($\Delta t = 0.28$ s)")
+ax2d.plot([exp_pts[0, 0], exp_pts[-1, 0]], [exp_pts[0, 1], exp_pts[-1, 1]],
+          color=PALETTE["red"], lw=1.4, ls="-.", alpha=0.8, label="Euclidean chord interp")
+
+for k in range(0, N + 1, 4):
+    px, py = exp_pts[k]
+    th = np.arctan2(poses_exp[k][1, 0], poses_exp[k][0, 0])
+    ax2d.arrow(px, py, 0.25 * np.cos(th), 0.25 * np.sin(th),
+               head_width=0.08, color=PALETTE["teal"], length_includes_head=True)
+    ex, ey, eth = poses_euler[k]
+    ax2d.arrow(ex, ey, 0.25 * np.cos(eth), 0.25 * np.sin(eth),
+               head_width=0.08, color=PALETTE["orange"], alpha=0.85, length_includes_head=True)
+
+end_err = np.linalg.norm(exp_pts[-1] - euler_pts[-1])
+ax2d.scatter([0.0], [radius], color=PALETTE["purple"], marker="+", s=95, lw=2.0, zorder=5)
+ax2d.text(0.10, radius + 0.05, f"ICC $(0, {radius:.2f})$", fontsize=8.3, color=PALETTE["purple"])
+ax2d.annotate(f"Endpoint drift\n{end_err:.2f} m",
+              xy=euler_pts[-1], xytext=(euler_pts[-1, 0] - 1.65, euler_pts[-1, 1] + 0.20),
+              arrowprops=dict(arrowstyle="->", color=PALETTE["orange"], lw=1.2),
+              fontsize=8.5, color=PALETTE["orange"], fontweight="bold")
+
+ax2d.set_aspect("equal", adjustable="box")
+ax2d.set_title(r"(b) $SE(2)$ Twist Exponential vs Forward Euler")
+ax2d.set_xlabel("X (m)")
+ax2d.set_ylabel("Y (m)")
+ax2d.legend(loc="lower right", fontsize=8.0)
+ax2d.margins(0.12)
+
+plt.show()
+```
+
+---
+
+## Solà's Micro Lie Theory: $\oplus / \ominus$, Jacobians, and Manifold Differentiation
+
+Once $\operatorname{Exp}$ and $\operatorname{Log}$ are in hand, Joan Solà's micro Lie theory (`sola_micro_lie_theory.pdf`) turns calculus on curved manifolds into notation almost as effortless as ordinary vector calculus.
+
+### Generalized Addition ($\oplus$) and Subtraction ($\ominus$)
+
+For elements $\mathcal{X}, \mathcal{Y} \in \mathcal{M}$ on a Lie group and a tangent vector $\boldsymbol{\tau} \in \mathbb{R}^m$, define:
+
+| Convention | Generalized Plus (Retraction) $\oplus$ | Generalized Minus (Inverse Retraction) $\ominus$ | Error Frame |
+| :--- | :--- | :--- | :--- |
+| **Right perturbation** | $\mathcal{X} \oplus \boldsymbol{\tau} \triangleq \mathcal{X}\,\operatorname{Exp}(\boldsymbol{\tau})$ | $\mathcal{Y} \ominus \mathcal{X} \triangleq \operatorname{Log}(\mathcal{X}^{-1}\mathcal{Y})$ | **Local body frame $\{b\}$** (ES-EKF, IK, GTSAM) |
+| **Left perturbation** | $\boldsymbol{\tau} \oplus \mathcal{X} \triangleq \operatorname{Exp}(\boldsymbol{\tau})\,\mathcal{X}$ | $\mathcal{Y} \ominus \mathcal{X} \triangleq \operatorname{Log}(\mathcal{Y}\mathcal{X}^{-1})$ | **Global space frame $\{s\}$** (pose-graph SLAM) |
+
+Both conventions satisfy exact self-consistency: $\mathcal{X} \oplus (\mathcal{Y} \ominus \mathcal{X}) = \mathcal{Y}$. Consequently:
+
+- **Pose residual** (Chapter 02 IK, Chapter 06 SLAM): $\mathbf{e} = \mathbf{T}_{\text{target}} \ominus \mathbf{T}_{\text{curr}} = \operatorname{Log}(\mathbf{T}_{\text{curr}}^{-1}\mathbf{T}_{\text{target}}) \in \mathbb{R}^6$;
+- **Stochastic pose uncertainty** (Chapter 05 ES-EKF): $\mathbf{T} = \bar{\mathbf{T}} \oplus \boldsymbol{\delta}, \quad \boldsymbol{\delta} \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$;
+- **On-manifold gradient step** (replacing invalid `R -= lr * dR`): $\mathbf{R}_{k+1} = \mathbf{R}_k \oplus (-\alpha\mathbf{g}_k) = \mathbf{R}_k\operatorname{Exp}(-\alpha\mathbf{g}_k)$.
+
+Because every update step lives in the 3D tangent space and retracts through $\operatorname{Exp}$, **$\det(\mathbf{R}_k) \equiv +1$ holds identically by construction**—no ad-hoc SVD re-orthogonalization hack is needed.
+
+### Left/Right Jacobians $\mathbf{J}_l, \mathbf{J}_r$ and the BCH Approximation
+
+When a tangent-space coordinate is perturbed slightly ($\boldsymbol{\theta} \to \boldsymbol{\theta} + \delta\boldsymbol{\theta}$), the first-order **Baker–Campbell–Hausdorff (BCH)** identity translates that perturbation into an equivalent multiplicative increment on the right or left of $\operatorname{Exp}(\boldsymbol{\theta})$:
+$$
+\operatorname{Exp}(\boldsymbol{\theta} + \delta\boldsymbol{\theta})
+\;\approx\; \operatorname{Exp}(\boldsymbol{\theta})\,\operatorname{Exp}\!\big(\mathbf{J}_r(\boldsymbol{\theta})\,\delta\boldsymbol{\theta}\big)
+\;\approx\; \operatorname{Exp}\!\big(\mathbf{J}_l(\boldsymbol{\theta})\,\delta\boldsymbol{\theta}\big)\,\operatorname{Exp}(\boldsymbol{\theta}),
+$$
+where the **right Jacobian** relates directly to the left Jacobian derived earlier:
+$$
+\mathbf{J}_r(\boldsymbol{\theta}) = \mathbf{I} - \frac{1-\cos\theta}{\theta^2}[\boldsymbol{\theta}]_\times + \frac{\theta - \sin\theta}{\theta^3}[\boldsymbol{\theta}]_\times^2 = \mathbf{J}_l(-\boldsymbol{\theta}),
+\qquad
+\mathbf{J}_l(\boldsymbol{\theta}) = \operatorname{Exp}(\boldsymbol{\theta})\,\mathbf{J}_r(\boldsymbol{\theta}).
+$$
+
+<details class="derivation-details">
+<summary>Expand full derivation: Right-perturbation derivative vs flattened Euclidean gradient</summary>
+<div class="derivation-body">
+
+For a smooth function $f: SO(3) \to \mathbb{R}^k$ (such as a LiDAR point-alignment residual $f(\mathbf{R}) = \mathbf{R}\mathbf{p} - \mathbf{q}$), Solà §3.3 defines the **right-perturbation Jacobian** as:
+$$
+\frac{{}^R D f(\mathbf{R})}{D \mathbf{R}} \triangleq \lim_{\boldsymbol{\tau}\to\mathbf{0}} \frac{f(\mathbf{R}\oplus\boldsymbol{\tau}) - f(\mathbf{R})}{\boldsymbol{\tau}}
+= \lim_{\boldsymbol{\tau}\to\mathbf{0}} \frac{f(\mathbf{R}\operatorname{Exp}(\boldsymbol{\tau})) - f(\mathbf{R})}{\boldsymbol{\tau}} \in \mathbb{R}^{k\times 3}.
+$$
+Substituting the first-order expansion $\operatorname{Exp}(\boldsymbol{\tau}) \approx \mathbf{I} + [\boldsymbol{\tau}]_\times$ into $f(\mathbf{R}) = \mathbf{R}\mathbf{p}$ yields:
+$$
+f(\mathbf{R}\operatorname{Exp}(\boldsymbol{\tau})) - f(\mathbf{R})
+\approx \mathbf{R}[\boldsymbol{\tau}]_\times\mathbf{p}
+= -\mathbf{R}[\mathbf{p}]_\times \boldsymbol{\tau}
+\implies \frac{{}^R D(\mathbf{R}\mathbf{p})}{D\mathbf{R}} = -\mathbf{R}[\mathbf{p}]_\times \in \mathbb{R}^{3\times 3}.
+$$
+Contrast this with flattening $\mathbf{R}$ into $\operatorname{vec}(\mathbf{R}) \in \mathbb{R}^9$ and running naive Euclidean `autograd`:
+1. The Jacobian is $3\times 9$, carrying **6 unphysical off-manifold directions** that stretch, shear, or invert the frame and destroy $\det(\mathbf{R}) = +1$;
+2. Forming the Gauss-Newton normal matrix $\mathbf{J}^\top\mathbf{J} \in \mathbb{R}^{9\times 9}$ creates artificial rank deficiency and violates orthogonality constraints;
+3. The right-perturbation Jacobian $-\mathbf{R}[\mathbf{p}]_\times$ has exactly 3 columns spanning $\mathcal{T}_{\mathbf{R}}SO(3)$, guaranteeing minimal parameterization and exact manifold preservation on every step $\mathbf{R} \leftarrow \mathbf{R}\operatorname{Exp}(\Delta\boldsymbol{\tau})$.
+
+Finally, keep the two workhorse chain-rule Jacobians for P3 (ES-EKF and Factor Graphs) on speed dial:
+$$\frac{{}^R D \operatorname{Exp}(\boldsymbol{\theta})}{D\boldsymbol{\theta}} = \mathbf{J}_r(\boldsymbol{\theta}), \qquad \frac{{}^R D \operatorname{Log}(\mathbf{R})}{D\mathbf{R}} = \mathbf{J}_r^{-1}(\operatorname{Log}(\mathbf{R})).$$
+
+</div>
+</details>
+
+::: {.bridge-note}
+**Connection to `ApexPINN` Autodiff & `RustForge-RL`:**
+In `ApexPINN`'s `S1` identifiability study, parameters live in flat $\mathbb{R}^p$, so `J = jax.jacfwd(r)(theta)` differentiates directly. Production robotics optimizers (Ceres, GTSAM, Sophus, `jaxlie`, `PyPose`) keep autodiff ergonomic by wrapping every pose parameter in a **`Manifold` / `LocalParameterization`**: inside the residual graph, they write `R_pert = R @ so3_exp(delta)` and **differentiate with respect to `delta` evaluated at `0`**. Zero off-manifold leakage, exact 3-DoF / 6-DoF Hessians!
+:::
+
+### Numerical Audit: Verifying Identities Across All Regimes
+
+Before experimenting with the interactive sandbox and tackling HW1, let us run a live verification table testing `robotics_lab.lie_se2_se3` across $\theta = 0$, $\theta = 10^{-10}$, regular angles, the exact $\theta = \pi$ singularity, `scipy.linalg.expm` agreement, finite-difference validation of $\mathbf{J}_r$, equivariance $\mathbf{J}_l = \mathbf{R}\mathbf{J}_r$, and the Adjoint homomorphism:
+
+```{python}
+#| label: tbl-lie-verification
+#| tbl-cap: "Numerical audit of SO(3)/SE(3) exponential, logarithm, Jacobians, and Adjoint identities"
+import numpy as np
+from scipy.linalg import expm
+from IPython.display import Markdown, display
+from robotics_lab.lie_se2_se3 import (
+    so3_exp, so3_log,
+    so3_left_jacobian, so3_right_jacobian,
+    se3_hat, se3_exp, se3_log, adjoint_se3,
+)
+
+rows = []
+
+test_omegas = [
+    ("Zero rotation (theta = 0)", np.zeros(3)),
+    ("Tiny angle (theta = 1e-10)", 1e-10 * np.array([1.0, -2.0, 2.0]) / 3.0),
+    ("Small angle (theta = 1e-6)", 1e-6 * np.array([0.3, 0.7, -0.6])),
+    ("General angle (theta = 1.23)", 1.23 * np.array([0.5, -0.5, 0.70710678])),
+    ("Near-pi (pi - 1e-7)", (np.pi - 1e-7) * np.array([1.0, -1.0, 1.0]) / np.sqrt(3.0)),
+    ("Exact pi singularity", np.pi * np.array([-1.0, 2.0, -2.0]) / 3.0),
+]
+
+for name, w in test_omegas:
+    R = so3_exp(w)
+    ortho_err = np.linalg.norm(R.T @ R - np.eye(3), ord="fro")
+    det_err = abs(np.linalg.det(R) - 1.0)
+    w_rec = so3_log(R)
+    rt_err = np.linalg.norm(so3_exp(w_rec) - R, ord="fro")
+    rows.append((f"`so3_exp/log` · {name}", f"{ortho_err:.2e}", f"{det_err:.2e}", f"{rt_err:.2e}"))
+
+xi = np.array([0.4, -0.9, 1.2, 1.5, -0.7, 0.3])
+T_ours = se3_exp(xi)
+T_scipy = expm(se3_hat(xi))
+xi_rec = se3_log(T_ours)
+rows.append(("`se3_exp` vs `scipy.linalg.expm`", "-", "-", f"{np.linalg.norm(T_ours - T_scipy, ord='fro'):.2e}"))
+rows.append(("`se3_log(se3_exp(xi))` round-trip", "-", "-", f"{np.linalg.norm(xi_rec - xi):.2e}"))
+
+theta_test = np.array([0.6, -0.8, 0.5])
+R_th = so3_exp(theta_test)
+eps = 1e-7
+Jr_fd = np.zeros((3, 3))
+for i in range(3):
+    d = np.zeros(3); d[i] = eps
+    Jr_fd[:, i] = so3_log(R_th.T @ so3_exp(theta_test + d)) / eps
+Jr_analytic = so3_right_jacobian(theta_test)
+Jl_analytic = so3_left_jacobian(theta_test)
+rows.append(("`J_r` analytic vs finite-diff", "-", "-", f"{np.linalg.norm(Jr_analytic - Jr_fd, ord='fro'):.2e}"))
+rows.append(("`J_l = R J_r` equivariance", "-", "-", f"{np.linalg.norm(Jl_analytic - R_th @ Jr_analytic, ord='fro'):.2e}"))
+
+T1 = se3_exp(np.array([0.2, 0.5, -0.4, 1.1, -0.3, 0.8]))
+T2 = se3_exp(np.array([-0.7, 0.3, 0.6, -0.5, 1.4, -0.2]))
+ad_err = np.linalg.norm(adjoint_se3(T1 @ T2) - adjoint_se3(T1) @ adjoint_se3(T2), ord="fro")
+rows.append(("`Ad(T1@T2) - Ad(T1)@Ad(T2)`", "-", "-", f"{ad_err:.2e}"))
+
+md = [
+    r"| Check | Orthogonality $\|R^\top R - I\|_F$ | Det error $|\det R - 1|$ | Residual / Round-Trip |",
+    "| :--- | ---: | ---: | ---: |",
+]
+for r in rows:
+    md.append(f"| {r[0]} | {r[1]} | {r[2]} | {r[3]} |")
+display(Markdown("\n".join(md)))
+```
+
+Every boundary regime—including the exact $\theta = \pi$ half-turn singularity and $\theta = 10^{-10}$—achieves $\sim 10^{-15}$ precision, while the analytical right Jacobian matches central finite differences to $\sim 10^{-8}$.
+
+---
+
+## Interactive Sandbox: `SE(2)` Body-Twist Exponential vs Naive Euler Integrator
+
+Drag the sliders below to compare stepping with the exact Lie-group exponential **`se2_exp`** against naive forward Euler **`x += v*cos(θ)*dt`**. Try setting $\omega = 1.5\text{ rad/s}$ and $\Delta t = 0.40\text{ s}$: naive Euler spirals tangentially outward and lags in phase, whereas `se2_exp` pins every discrete waypoint onto the exact continuous circular arc regardless of step size.
+
+```{=html}
+<div class="interactive-lab" id="lab-se2-integrator">
+  <div class="interactive-lab-title">
+    <span>Lab 1.1 — SE(2) Body-Twist Exponential vs Naive Euler Integrator</span>
+    <button type="button" class="lab-btn lab-btn-secondary" id="se2-reset-btn">Reset Defaults</button>
+  </div>
+  <div class="interactive-lab-desc">
+    For constant body-frame forward velocity <strong>v</strong> and yaw rate <strong>ω</strong>, compare exact Lie-group updates <code>T<sub>k+1</sub> = T<sub>k</sub> · exp(ξ·Δt)</code> (teal solid) against naive forward Euler <code>x<sub>k+1</sub> = x<sub>k</sub> + v·cos(θ<sub>k</sub>)·Δt</code> (orange dashed). Even for large step sizes <strong>Δt</strong>, the exponential map stays locked to the exact circular arc (gray dotted).
+  </div>
+  <div class="lab-controls">
+    <label>Linear speed v: <input type="range" id="se2-v" min="0.4" max="3.0" step="0.1" value="1.6"><span id="se2-v-val">1.6</span> m/s</label>
+    <label>Yaw rate ω: <input type="range" id="se2-w" min="-2.2" max="2.2" step="0.05" value="0.90"><span id="se2-w-val">0.90</span> rad/s</label>
+    <label>Step size Δt: <input type="range" id="se2-dt" min="0.05" max="0.75" step="0.05" value="0.30"><span id="se2-dt-val">0.30</span> s</label>
+    <label>Steps N: <input type="range" id="se2-n" min="4" max="40" step="1" value="18"><span id="se2-n-val">18</span></label>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="se2-canvas" width="840" height="400"></canvas>
+  </div>
+  <div class="lab-metrics" id="se2-metrics"></div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById("se2-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const vInput = document.getElementById("se2-v");
+  const wInput = document.getElementById("se2-w");
+  const dtInput = document.getElementById("se2-dt");
+  const nInput = document.getElementById("se2-n");
+  const vVal = document.getElementById("se2-v-val");
+  const wVal = document.getElementById("se2-w-val");
+  const dtVal = document.getElementById("se2-dt-val");
+  const nVal = document.getElementById("se2-n-val");
+  const metricsEl = document.getElementById("se2-metrics");
+  const resetBtn = document.getElementById("se2-reset-btn");
+
+  function se2Exp(vx, vy, w) {
+    const c = Math.cos(w), s = Math.sin(w);
+    let tx, ty;
+    if (Math.abs(w) < 1e-8) {
+      tx = vx - 0.5 * w * vy;
+      ty = 0.5 * w * vx + vy;
+    } else {
+      const A = s / w;
+      const B = (1 - c) / w;
+      tx = A * vx - B * vy;
+      ty = B * vx + A * vy;
+    }
+    return { x: tx, y: ty, th: w };
+  }
+
+  function composePose(a, b) {
+    const c = Math.cos(a.th), s = Math.sin(a.th);
+    return {
+      x: a.x + c * b.x - s * b.y,
+      y: a.y + s * b.x + c * b.y,
+      th: a.th + b.th
+    };
+  }
+
+  function getTheme() {
+    const isDark = document.body.classList.contains("quarto-dark") ||
+      (!document.body.classList.contains("quarto-light") &&
+       window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    if (isDark) {
+      return {
+        bg: "#0f172a",
+        grid: "#1e293b",
+        axis: "#475569",
+        text: "#e2e8f0",
+        muted: "#94a3b8",
+        arc: "#64748b",
+        exp: "#2dd4bf",
+        euler: "#fb923c",
+        err: "#f87171",
+        icc: "#c084fc"
+      };
+    }
+    return {
+      bg: "#ffffff",
+      grid: "#f1f5f9",
+      axis: "#cbd5e1",
+      text: "#0f172a",
+      muted: "#475569",
+      arc: "#64748b",
+      exp: "#0d9488",
+      euler: "#ea580c",
+      err: "#dc2626",
+      icc: "#7c3aed"
+    };
+  }
+
+  function drawRobotTriangle(px, py, th, toScreen, color, sizePx, alpha) {
+    const p = toScreen(px, py);
+    ctx.save();
+    ctx.translate(p.sx, p.sy);
+    ctx.rotate(-th);
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(sizePx, 0);
+    ctx.lineTo(-sizePx * 0.65, -sizePx * 0.52);
+    ctx.lineTo(-sizePx * 0.65, sizePx * 0.52);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    const v = parseFloat(vInput.value);
+    const w = parseFloat(wInput.value);
+    const dt = parseFloat(dtInput.value);
+    const N = parseInt(nInput.value, 10);
+
+    vVal.textContent = v.toFixed(1);
+    wVal.textContent = w.toFixed(2);
+    dtVal.textContent = dt.toFixed(2);
+    nVal.textContent = String(N);
+
+    const stepLie = se2Exp(v * dt, 0, w * dt);
+    const expPoses = [{ x: 0, y: 0, th: 0 }];
+    const eulerPoses = [{ x: 0, y: 0, th: 0 }];
+    let curExp = { x: 0, y: 0, th: 0 };
+    let curEul = { x: 0, y: 0, th: 0 };
+
+    for (let i = 0; i < N; i++) {
+      curExp = composePose(curExp, stepLie);
+      expPoses.push(curExp);
+      curEul = {
+        x: curEul.x + v * Math.cos(curEul.th) * dt,
+        y: curEul.y + v * Math.sin(curEul.th) * dt,
+        th: curEul.th + w * dt
+      };
+      eulerPoses.push(curEul);
+    }
+
+    const contPts = [];
+    const totalT = N * dt;
+    const samples = 240;
+    for (let i = 0; i <= samples; i++) {
+      const t = (totalT * i) / samples;
+      contPts.push(se2Exp(v * t, 0, w * t));
+    }
+
+    let minX = -0.5, maxX = 0.5, minY = -0.5, maxY = 0.5;
+    const expand = (p) => {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    };
+    contPts.forEach(expand);
+    expPoses.forEach(expand);
+    eulerPoses.forEach(expand);
+    if (Math.abs(w) > 0.15 && Math.abs(v / w) < 12) {
+      expand({ x: 0, y: v / w });
+    }
+
+    const padX = (maxX - minX) * 0.14 + 0.35;
+    const padY = (maxY - minY) * 0.16 + 0.35;
+    minX -= padX; maxX += padX; minY -= padY; maxY += padY;
+
+    const W = canvas.width, H = canvas.height;
+    const scale = Math.min(W / (maxX - minX), H / (maxY - minY));
+    const cxWorld = 0.5 * (minX + maxX);
+    const cyWorld = 0.5 * (minY + maxY);
+    const toScreen = (x, y) => ({
+      sx: W * 0.5 + (x - cxWorld) * scale,
+      sy: H * 0.5 - (y - cyWorld) * scale
+    });
+
+    const theme = getTheme();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const span = Math.max(maxX - minX, maxY - minY);
+    const stepGrid = span > 14 ? 2 : (span > 6 ? 1 : 0.5);
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let gx = Math.floor(minX / stepGrid) * stepGrid; gx <= maxX; gx += stepGrid) {
+      const a = toScreen(gx, minY), b = toScreen(gx, maxY);
+      ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy);
+    }
+    for (let gy = Math.floor(minY / stepGrid) * stepGrid; gy <= maxY; gy += stepGrid) {
+      const a = toScreen(minX, gy), b = toScreen(maxX, gy);
+      ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = theme.axis;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    const ox0 = toScreen(minX, 0), ox1 = toScreen(maxX, 0);
+    const oy0 = toScreen(0, minY), oy1 = toScreen(0, maxY);
+    ctx.moveTo(ox0.sx, ox0.sy); ctx.lineTo(ox1.sx, ox1.sy);
+    ctx.moveTo(oy0.sx, oy0.sy); ctx.lineTo(oy1.sx, oy1.sy);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.strokeStyle = theme.arc;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    contPts.forEach((p, idx) => {
+      const s = toScreen(p.x, p.y);
+      if (idx === 0) ctx.moveTo(s.sx, s.sy); else ctx.lineTo(s.sx, s.sy);
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    if (Math.abs(w) > 0.15 && Math.abs(v / w) < 12) {
+      const icc = toScreen(0, v / w);
+      ctx.strokeStyle = theme.icc;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(icc.sx - 6, icc.sy); ctx.lineTo(icc.sx + 6, icc.sy);
+      ctx.moveTo(icc.sx, icc.sy - 6); ctx.lineTo(icc.sx, icc.sy + 6);
+      ctx.stroke();
+      ctx.fillStyle = theme.icc;
+      ctx.font = "12px ui-monospace, monospace";
+      ctx.fillText(`ICC (0, ${(v / w).toFixed(2)})`, icc.sx + 9, icc.sy - 4);
+    }
+
+    ctx.save();
+    ctx.strokeStyle = theme.euler;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([7, 4]);
+    ctx.beginPath();
+    eulerPoses.forEach((p, idx) => {
+      const s = toScreen(p.x, p.y);
+      if (idx === 0) ctx.moveTo(s.sx, s.sy); else ctx.lineTo(s.sx, s.sy);
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = theme.exp;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    expPoses.forEach((p, idx) => {
+      const s = toScreen(p.x, p.y);
+      if (idx === 0) ctx.moveTo(s.sx, s.sy); else ctx.lineTo(s.sx, s.sy);
+    });
+    ctx.stroke();
+
+    const stride = Math.max(1, Math.floor(N / 7));
+    eulerPoses.forEach((p, idx) => {
+      const s = toScreen(p.x, p.y);
+      ctx.fillStyle = theme.euler;
+      ctx.beginPath(); ctx.arc(s.sx, s.sy, 3.2, 0, Math.PI * 2); ctx.fill();
+      if (idx % stride === 0 || idx === N) {
+        drawRobotTriangle(p.x, p.y, p.th, toScreen, theme.euler, 9, 0.78);
+      }
+    });
+    expPoses.forEach((p, idx) => {
+      const s = toScreen(p.x, p.y);
+      ctx.fillStyle = theme.exp;
+      ctx.beginPath(); ctx.arc(s.sx, s.sy, 3.6, 0, Math.PI * 2); ctx.fill();
+      if (idx % stride === 0 || idx === N) {
+        drawRobotTriangle(p.x, p.y, p.th, toScreen, theme.exp, 10, 0.95);
+      }
+    });
+
+    const endExp = expPoses[N];
+    const endEul = eulerPoses[N];
+    const se = toScreen(endExp.x, endExp.y);
+    const su = toScreen(endEul.x, endEul.y);
+    ctx.save();
+    ctx.strokeStyle = theme.err;
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(se.sx, se.sy); ctx.lineTo(su.sx, su.sy); ctx.stroke();
+    ctx.restore();
+
+    ctx.font = "12px system-ui, -apple-system, sans-serif";
+    const items = [
+      { color: theme.exp, text: "SE(2) exponential integration (exact arc)" },
+      { color: theme.euler, text: "Naive forward Euler (tangential outward spiral)" },
+      { color: theme.arc, text: "Continuous-time true circular arc" }
+    ];
+    let ly = 22;
+    items.forEach((it) => {
+      ctx.fillStyle = it.color;
+      ctx.fillRect(16, ly - 9, 14, 4);
+      ctx.fillStyle = theme.text;
+      ctx.fillText(it.text, 36, ly - 3);
+      ly += 18;
+    });
+
+    const posErr = Math.hypot(endExp.x - endEul.x, endExp.y - endEul.y);
+    const stepChordTrue = Math.hypot(stepLie.x, stepLie.y);
+    const stepErr = Math.abs(v * dt - stepChordTrue);
+    const radiusTxt = Math.abs(w) < 1e-4 ? "inf (straight)" : `${(v / Math.abs(w)).toFixed(2)} m`;
+    const orthoErr = Math.abs(Math.cos(endExp.th) ** 2 + Math.sin(endExp.th) ** 2 - 1);
+
+    metricsEl.innerHTML = [
+      `<span>Total time: <strong>${totalT.toFixed(2)} s</strong></span>`,
+      `<span>Turn radius R: <strong>${radiusTxt}</strong></span>`,
+      `<span>Chord error/step: <strong>${stepErr.toFixed(4)} m</strong></span>`,
+      `<span>Endpoint drift ||p_euler - p_exp||: <strong style="color:${posErr > 0.3 ? theme.err : theme.text}">${posErr.toFixed(3)} m</strong></span>`,
+      `<span>Orthogonality |R^T R - I|: <strong>${orthoErr.toExponential(1)}</strong></span>`
+    ].join("");
+  }
+
+  [vInput, wInput, dtInput, nInput].forEach((el) => el.addEventListener("input", draw));
+  resetBtn.addEventListener("click", () => {
+    vInput.value = "1.6";
+    wInput.value = "0.90";
+    dtInput.value = "0.30";
+    nInput.value = "18";
+    draw();
+  });
+
+  const observer = new MutationObserver(draw);
+  observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  }
+
+  draw();
+})();
+</script>
+```
+
+---
+
+## Engineering Checklist and `HW1` Handoff
+
+The first three functions in `homework/hw1_p1_lie_kinematics/student_todo.py` map directly to this chapter:
+
+1. `so3_exp(omega)`: Rodrigues' formula with a second-order Taylor fallback for $\|\boldsymbol{\omega}\| < 10^{-8}$.
+2. `so3_log(R)`: matrix logarithm handling both $\theta < 10^{-8}$ and $|\pi - \theta| < 10^{-5}$ (extracting the axis from the largest diagonal element of $\frac{1}{2}(\mathbf{R}+\mathbf{I})$ and recovering signs via $R_{kj} + R_{jk}$).
+3. `se3_exp(xi)`: twist convention **`xi = [omega(3), v(3)]`**, computing the translation block as $\mathbf{p} = \mathbf{J}_l(\boldsymbol{\omega})\mathbf{v}$ with Taylor fallback $\mathbf{I} + \frac{1}{2}[\boldsymbol{\omega}]_\times + \frac{1}{6}[\boldsymbol{\omega}]_\times^2$ for $\|\boldsymbol{\omega}\| < 10^{-8}$.
+
+> **Most common bug in HW1:** never set `T[:3, 3] = v` inside `se3_exp` when $\boldsymbol{\omega} \neq \mathbf{0}$—that ignores $\mathbf{J}_l(\boldsymbol{\omega})$ and matches only pure translation!
+
+---
+
+## Chapter 01 Self-Grading Quiz (5 Questions)
+
+```{=html}
+<fieldset class="robotics-quiz" data-quiz-id="ch01_q1">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "1. Which statement about finite 3D rotations and matrix Lie group closure is <strong>completely true</strong>?",
+  "options": [
+    "Because $\\mathbf{R}_x(90^\\circ)\\mathbf{R}_y(90^\\circ) = \\mathbf{R}_y(90^\\circ)\\mathbf{R}_x(90^\\circ)$, integrating angular velocity directly gives a valid orientation vector.",
+    "The set of $3\\times 3$ rotation matrices is closed under matrix addition: $\\mathbf{R}_1 + \\mathbf{R}_2 \\in SO(3)$.",
+    "Finite 3D rotations are non-commutative, while $SO(3)$ is closed under matrix multiplication with $\\mathbf{R}^{-1} = \\mathbf{R}^\\top$ and $\\det(\\mathbf{R}) = +1$.",
+    "Planar rotations in $SO(2)$ are also non-commutative, so planar heading angles cannot be added."
+  ],
+  "answer": 2,
+  "summary": "SO(3) is a non-abelian matrix Lie group closed under multiplication (not addition), with orthogonal inverse equal to transpose.",
+  "explanations": [
+    "Incorrect. Finite 3D rotations do not commute; directly integrating angular velocity as a flat vector fails.",
+    "Incorrect. For instance, $\\mathbf{I} + \\mathbf{I} = 2\\mathbf{I}$ has determinant $8 \\neq 1$.",
+    "Correct. Closure under multiplication plus orthogonality and unit determinant define SO(3).",
+    "Incorrect. SO(2) is abelian (commutative): $\\mathbf{R}(\\alpha)\\mathbf{R}(\\beta) = \\mathbf{R}(\\alpha+\\beta)$."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch01_q2">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "2. Under ZYX Euler angles (roll $\\phi$, pitch $\\theta$, yaw $\\psi$), the body angular-velocity map $\\boldsymbol{\\omega}_b = \\mathbf{E}(\\phi,\\theta,\\psi)\\dot{\\boldsymbol{\\eta}}$ has determinant $\\cos\\theta$. What happens when pitch reaches $\\theta = 90^\\circ$?",
+  "options": [
+    "The rank of $\\mathbf{E}$ drops from 3 to 2, the roll and yaw axes align, and solving $\\dot{\\boldsymbol{\\eta}} = \\mathbf{E}^{-1}\\boldsymbol{\\omega}_b$ diverges due to $\\sec\\theta \\to \\infty$.",
+    "The determinant of the rotation matrix $\\mathbf{R}$ flips from $+1$ to $-1$, turning the body into a mirror reflection.",
+    "Only unit quaternions suffer from Gimbal Lock; wrapping Euler angles into $[-\\pi, \\pi)$ removes the singularity.",
+    "The Euler mapping automatically switches to $SE(3)$ screw interpolation with condition number $1$."
+  ],
+  "answer": 0,
+  "summary": "Gimbal Lock is a coordinate-chart singularity of Euler angles where two rotation axes align and E loses rank.",
+  "explanations": [
+    "Correct. Columns 1 and 3 of $\\mathbf{E}$ become collinear at $\\det\\mathbf{E}=\\cos\\theta=0$, removing one velocity degree of freedom.",
+    "Incorrect. $\\mathbf{R}$ itself remains a valid rotation matrix with $\\det\\mathbf{R}=+1$; only the Euler chart degenerates.",
+    "Incorrect. Unit quaternions and SO(3) Lie groups avoid Gimbal Lock entirely; angle wrapping cannot cure rank loss.",
+    "Incorrect. Coordinate charts do not self-switch; the algorithm must adopt quaternions or Lie groups."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch01_q3">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "3. Using the twist convention $\\boldsymbol{\\xi} = [\\boldsymbol{\\omega}^\\top, \\mathbf{v}^\\top]^\\top \\in \\mathbb{R}^6$ shared by this book and `ModernRobotics`, what is the translation vector $\\mathbf{p} \\in \\mathbb{R}^3$ inside $\\mathbf{T} = \\operatorname{se3\\_exp}(\\boldsymbol{\\xi})$?",
+  "options": [
+    "$\\mathbf{p} = \\mathbf{v}$, because translation and rotation are completely decoupled.",
+    "$\\mathbf{p} = \\operatorname{so3\\_exp}(\\boldsymbol{\\omega})\\,\\mathbf{v}$.",
+    "$\\mathbf{p} = \\mathbf{J}_l(\\boldsymbol{\\omega})\\,\\mathbf{v}$, where $\\mathbf{J}_l(\\boldsymbol{\\omega}) = \\mathbf{I} + \\frac{1-\\cos\\theta}{\\theta^2}[\\boldsymbol{\\omega}]_\\times + \\frac{\\theta-\\sin\\theta}{\\theta^3}[\\boldsymbol{\\omega}]_\\times^2$.",
+    "$\\mathbf{p} = \\frac{1}{2}\\boldsymbol{\\omega} \\times \\mathbf{v}$."
+  ],
+  "answer": 2,
+  "summary": "The upper-right block of the SE(3) exponential series produces the SO(3) left Jacobian multiplying v, capturing coupled helical motion.",
+  "explanations": [
+    "Incorrect. $\\mathbf{p} = \\mathbf{v}$ holds only for pure translation ($\\boldsymbol{\\omega} = \\mathbf{0}$).",
+    "Incorrect. Rotating $\\mathbf{v}$ by the final orientation does not integrate the continuously rotating velocity along the motion.",
+    "Correct. Switch to the Taylor fallback $\\mathbf{I} + \\frac{1}{2}[\\boldsymbol{\\omega}]_\\times + \\frac{1}{6}[\\boldsymbol{\\omega}]_\\times^2$ whenever $\\theta < 10^{-8}$.",
+    "Incorrect. That drops the zeroth-order and all higher-order terms, failing pure translation."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch01_q4">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "4. When implementing `so3_log(R)` for an exact half-turn rotation ($\\theta = \\pi$) about an arbitrary axis, why does $\\frac{\\theta}{2\\sin\\theta}(\\mathbf{R} - \\mathbf{R}^\\top)^\\vee$ fail, and how do you fix it?",
+  "options": [
+    "$\\mathbf{R}$ becomes symmetric so $\\mathbf{R} - \\mathbf{R}^\\top = \\mathbf{0}$ and $\\sin\\pi = 0$ ($0/0$). Use $\\frac{1}{2}(\\mathbf{R}+\\mathbf{I}) = \\hat{\\boldsymbol{\\omega}}\\hat{\\boldsymbol{\\omega}}^\\top$, extract magnitudes from the largest diagonal element, and recover signs via $R_{kj} + R_{jk}$.",
+    "Because $\\theta = \\pi$ is not a valid element of $SO(3)$, raise a `ValueError`.",
+    "Because $\\arccos(-1)$ is undefined in IEEE 754 floating point, return the zero vector $\\mathbf{0}$.",
+    "Simply replace $\\sin\\theta$ with $\\cos\\theta$ in the denominator."
+  ],
+  "answer": 0,
+  "summary": "At theta = pi the skew part vanishes, but the symmetric part R + I encodes the exact rank-1 outer product of the rotation axis.",
+  "explanations": [
+    "Correct. Choosing the largest diagonal entry ensures $|\\hat{\\omega}_k| \\ge 1/\\sqrt{3}$ with zero risk of division by zero.",
+    "Incorrect. 180-degree rotations are completely valid and common in manipulation and aerial robotics.",
+    "Incorrect. Returning zero mistakes a half-turn flip for the identity; clip the arccos argument to $[-1, 1]$ first.",
+    "Incorrect. Substituting $\\cos\\theta$ invalidates Rodrigues' formula."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch01_q5">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "5. In Solà's micro Lie theory, what is the primary advantage of right-perturbation updates $\\mathbf{R}_{k+1} = \\mathbf{R}_k \\oplus \\Delta\\boldsymbol{\\tau} = \\mathbf{R}_k\\operatorname{Exp}(\\Delta\\boldsymbol{\\tau})$ over flattening $\\mathbf{R}$ into $\\mathbb{R}^9$ for Euclidean gradient descent?",
+  "options": [
+    "It uses a minimal 3-parameter tangent update and retracts via $\\operatorname{Exp}$, preserving $\\mathbf{R}_k^\\top\\mathbf{R}_k = \\mathbf{I}$ and $\\det(\\mathbf{R}_k) = +1$ without 6 unphysical off-manifold directions.",
+    "It flattens $SO(3)$ into an abelian group so $\\mathbf{R}_1\\mathbf{R}_2 = \\mathbf{R}_2\\mathbf{R}_1$.",
+    "It eliminates the need for any Jacobian matrix and converges in a single step for all nonlinear losses.",
+    "Because $\\mathbf{J}_r(\\boldsymbol{\\theta}) \\equiv \\mathbf{I}$ everywhere, second-order curvature vanishes identically."
+  ],
+  "answer": 0,
+  "summary": "Minimal tangent-space parameterization eliminates redundant constraints and keeps iterates strictly on SO(3) by construction.",
+  "explanations": [
+    "Correct. ES-EKF covariance updates and factor-graph Gauss-Newton steps in P3 operate in this exact tangent space.",
+    "Incorrect. Right perturbations respect non-commutativity.",
+    "Incorrect. Nonlinear optimization still iterates using right-perturbation Jacobians $\\frac{{}^R D f}{D\\mathbf{R}}$.",
+    "Incorrect. $\\mathbf{J}_r(\\boldsymbol{\\theta}) = \\mathbf{I}$ holds only at $\\boldsymbol{\\theta} = \\mathbf{0}$."
+  ]
+}
+</script>
+</fieldset>
+```

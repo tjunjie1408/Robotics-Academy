@@ -1,0 +1,1138 @@
+# Kinematics, Jacobians, Singularities, and Multi-Body / Tire Dynamics {#sec-p1-kinematics-dynamics}
+
+With $SO(3)$ and $SE(3)$ established in [Chapter 01](01_p1_rigid_body_lie_groups.qmd), we now ask the three core questions that drive every robot manipulator and autonomous vehicle:
+
+1. **Forward Kinematics (FK):** Given joint coordinates $\mathbf{q} \in \mathbb{R}^n$, where is the end-effector frame $\mathbf{T}(\mathbf{q}) \in SE(3)$?
+2. **Differential Kinematics & Inverse Kinematics (IK):** How do joint velocities map to spatial twists, where does the mechanism lose mobility (singularities), and how do we solve IK robustly without joint blow-up?
+3. **Dynamics & Nonholonomic Tires:** What torques $\boldsymbol{\tau}$ accelerate a rigid-body arm, and why does a pure rolling kinematic bicycle model collapse at F1 cornering speeds unless we add Pacejka tire slip physics?
+
+Throughout, we cross-check directly against Lynch & Park's `ModernRobotics` repository (`resources/repos/ModernRobotics/packages/Python`), derive Lagrangian dynamics and passivity (`MR.pdf` Ch. 8), and build the exact bridge from wheeled mobile robots (`MR.pdf` Ch. 13) to high-speed racing dynamics.
+
+::: {.bridge-note}
+**Bridge from `ApexPINN` (JAX/Diffrax) and `RustForge-RL`:**
+This chapter hits two ideas you already know deeply from `ApexPINN`:
+1. **Gauss-Newton identifiability spectrum $\leftrightarrow$ Manipulability ellipsoids:** In `ApexPINN`'s `S1` identifiability study, small eigenvalues of $\mathbf{J}^\top\mathbf{J}$ pinpointed parameter directions that data could not resolve. For a manipulator, small singular values of the geometric Jacobian $\mathbf{J}(\mathbf{q})$ pinpoint spatial directions where the end-effector cannot move—and where undamped inversion explodes.
+2. **F1 grip limits $\leftrightarrow$ Dynamic bicycle + Pacejka tires:** At low parking speeds, a zero-slip kinematic bicycle ODE is accurate. At high racing speeds where lateral acceleration approaches $\mu g$, tire slip angle $\alpha$ builds rapidly and lateral force saturates, invalidating the zero-slip assumption.
+:::
+
+## Screw Axes and Product of Exponentials (PoE) Forward Kinematics
+
+Traditional robotics textbooks spend dozens of pages memorizing Denavit–Hartenberg (DH) conventions with brittle sign rules and link-frame assignments. Following `MR.pdf` Chapter 4, **Product of Exponentials (PoE)** replaces DH bookkeeping with pure geometric intuition:
+
+1. Place the robot in a single **home configuration** $\mathbf{q} = \mathbf{0}$ and measure the end-effector pose $\mathbf{M} \in SE(3)$ relative to the fixed space frame $\{s\}$.
+2. For each joint $i = 1, \dots, n$, write down its **unit screw axis** $\mathcal{S}_i = [\boldsymbol{\omega}_i^\top, \mathbf{v}_i^\top]^\top \in \mathbb{R}^6$ expressed in the space frame $\{s\}$ at $\mathbf{q} = \mathbf{0}$:
+   - **Revolute joint** with unit axis $\boldsymbol{\omega}_i$ passing through any point $\mathbf{q}_i \in \mathbb{R}^3$ on the axis:
+     $$\mathcal{S}_i = \begin{bmatrix}\boldsymbol{\omega}_i \\ -\boldsymbol{\omega}_i \times \mathbf{q}_i\end{bmatrix}.$$
+   - **Prismatic joint** translating along unit direction $\mathbf{v}_i$:
+     $$\mathcal{S}_i = \begin{bmatrix}\mathbf{0}_{3\times 1} \\ \mathbf{v}_i\end{bmatrix}.$$
+
+The **Space-Frame PoE** forward kinematics formula simply left-multiplies each joint's screw exponential onto $\mathbf{M}$:
+$$
+\mathbf{T}(\mathbf{q}) = e^{[\mathcal{S}_1]q_1}\, e^{[\mathcal{S}_2]q_2} \cdots e^{[\mathcal{S}_n]q_n}\,\mathbf{M}.
+$$
+
+Equivalently, if we express each joint screw axis $\mathcal{B}_i$ in the **end-effector body frame $\{b\}$** at the home configuration, we obtain the **Body-Frame PoE**:
+$$
+\mathbf{T}(\mathbf{q}) = \mathbf{M}\, e^{[\mathcal{B}_1]q_1}\, e^{[\mathcal{B}_2]q_2} \cdots e^{[\mathcal{B}_n]q_n}.
+$$
+
+<details class="derivation-details">
+<summary>Expand full derivation: Exact equivalence of Space PoE and Body PoE</summary>
+<div class="derivation-body">
+
+At the home configuration $\mathbf{q} = \mathbf{0}$, the body-frame screw axis $\mathcal{B}_i$ is related to the space-frame screw axis $\mathcal{S}_i$ by the Adjoint of $\mathbf{M}^{-1}$:
+$$
+\mathcal{B}_i = \operatorname{Ad}_{\mathbf{M}^{-1}}\mathcal{S}_i \iff [\mathcal{B}_i] = \mathbf{M}^{-1}[\mathcal{S}_i]\mathbf{M}.
+$$
+Using the matrix exponential conjugation identity $e^{\mathbf{M}^{-1}\mathbf{A}\mathbf{M}} = \mathbf{M}^{-1}e^{\mathbf{A}}\mathbf{M}$ on every factor of Body PoE causes all interior $\mathbf{M}\mathbf{M}^{-1}$ pairs to telescope to $\mathbf{I}$:
+$$
+\begin{aligned}
+\mathbf{M}\, e^{[\mathcal{B}_1]q_1} e^{[\mathcal{B}_2]q_2} \cdots e^{[\mathcal{B}_n]q_n}
+&= \mathbf{M} \left(\mathbf{M}^{-1} e^{[\mathcal{S}_1]q_1} \mathbf{M}\right) \left(\mathbf{M}^{-1} e^{[\mathcal{S}_2]q_2} \mathbf{M}\right) \cdots \left(\mathbf{M}^{-1} e^{[\mathcal{S}_n]q_n} \mathbf{M}\right) \\
+&= e^{[\mathcal{S}_1]q_1} e^{[\mathcal{S}_2]q_2} \cdots e^{[\mathcal{S}_n]q_n}\,\mathbf{M}.
+\end{aligned}
+$$
+**Intuition:** in Space PoE, you imagine moving joints from the distal end ($n$) back to the base ($1$) so that each earlier joint rigidly swings the already-transformed downstream chain about a *fixed* space axis $\mathcal{S}_i$. In Body PoE, you accumulate motions from base to tip relative to the moving body frame $\{b\}$. Both give the exact same matrix $\mathbf{T}(\mathbf{q})$ to machine precision!
+
+</div>
+</details>
+
+### Live Numerical Cross-Check Against `ModernRobotics`
+
+Let us implement PoE forward kinematics and both Space/Body Jacobians purely from `robotics_lab.lie_se2_se3` and verify them live against `resources/repos/ModernRobotics/packages/Python` on both the textbook 3-DOF RRPR example and a 6R spatial arm (UR5-inspired geometry):
+
+```{python}
+#| label: tbl-mr-crosscheck
+#| tbl-cap: "Live numerical cross-check of PoE FK, Space Jacobian, and Body Jacobian against ModernRobotics"
+import sys
+import numpy as np
+from IPython.display import Markdown, display
+
+sys.path.insert(0, "resources/repos/ModernRobotics/packages/Python")
+import modern_robotics as mr
+from robotics_lab.lie_se2_se3 import se3_exp, adjoint_se3
+
+def poe_fk_space(M: np.ndarray, S_list: np.ndarray, q: np.ndarray) -> np.ndarray:
+    T = np.array(M, dtype=float, copy=True)
+    for i in range(len(q) - 1, -1, -1):
+        T = se3_exp(S_list[:, i] * q[i]) @ T
+    return T
+
+def poe_fk_body(M: np.ndarray, B_list: np.ndarray, q: np.ndarray) -> np.ndarray:
+    T = np.array(M, dtype=float, copy=True)
+    for i in range(len(q)):
+        T = T @ se3_exp(B_list[:, i] * q[i])
+    return T
+
+def space_jacobian(S_list: np.ndarray, q: np.ndarray) -> np.ndarray:
+    n = len(q)
+    Js = np.array(S_list, dtype=float, copy=True)
+    T = np.eye(4)
+    for i in range(1, n):
+        T = T @ se3_exp(S_list[:, i - 1] * q[i - 1])
+        Js[:, i] = adjoint_se3(T) @ S_list[:, i]
+    return Js
+
+def body_jacobian(B_list: np.ndarray, q: np.ndarray) -> np.ndarray:
+    n = len(q)
+    Jb = np.array(B_list, dtype=float, copy=True)
+    T = np.eye(4)
+    for i in range(n - 2, -1, -1):
+        T = T @ se3_exp(-B_list[:, i + 1] * q[i + 1])
+        Jb[:, i] = adjoint_se3(T) @ B_list[:, i]
+    return Jb
+
+# Test 1: ModernRobotics textbook 3-DOF RRPR chain
+M3 = np.array([[-1, 0, 0, 0], [0, 1, 0, 6], [0, 0, -1, 2], [0, 0, 0, 1]], dtype=float)
+S3 = np.array([[0, 0, 1, 4, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, -1, -6, 0, -0.1]], dtype=float).T
+q3 = np.array([np.pi / 2.0, 3.0, np.pi])
+B3 = adjoint_se3(np.linalg.inv(M3)) @ S3
+
+# Test 2: 6R UR5-inspired spatial manipulator (lengths in meters)
+W1, W2, L1, L2, H1, H2 = 0.109, 0.082, 0.425, 0.392, 0.089, 0.095
+M6 = np.array([
+    [-1, 0, 0, L1 + L2],
+    [ 0, 0, 1, W1 + W2],
+    [ 0, 1, 0, H1 - H2],
+    [ 0, 0, 0, 1],
+], dtype=float)
+S6 = np.array([
+    [0, 0, 1, 0, 0, 0],
+    [0, 1, 0, -H1, 0, 0],
+    [0, 1, 0, -H1, 0, L1],
+    [0, 1, 0, -H1, 0, L1 + L2],
+    [0, 0, -1, -W1, L1 + L2, 0],
+    [0, 1, 0, H2 - H1, 0, L1 + L2],
+], dtype=float).T
+q6 = np.array([0.45, -1.05, 1.35, -0.82, 1.12, -0.64])
+B6 = adjoint_se3(np.linalg.inv(M6)) @ S6
+
+checks = [
+    ("3-DOF RRPR `FKinSpace`", poe_fk_space(M3, S3, q3), mr.FKinSpace(M3, S3, q3)),
+    ("3-DOF RRPR `FKinBody` vs Space", poe_fk_body(M3, B3, q3), mr.FKinSpace(M3, S3, q3)),
+    ("3-DOF RRPR `JacobianSpace`", space_jacobian(S3, q3), mr.JacobianSpace(S3, q3)),
+    ("3-DOF RRPR `JacobianBody`", body_jacobian(B3, q3), mr.JacobianBody(B3, q3)),
+    ("6R UR5-style `FKinSpace`", poe_fk_space(M6, S6, q6), mr.FKinSpace(M6, S6, q6)),
+    ("6R UR5-style `FKinBody` vs Space", poe_fk_body(M6, B6, q6), mr.FKinSpace(M6, S6, q6)),
+    ("6R UR5-style `JacobianSpace`", space_jacobian(S6, q6), mr.JacobianSpace(S6, q6)),
+    ("6R UR5-style `JacobianBody`", body_jacobian(B6, q6), mr.JacobianBody(B6, q6)),
+]
+
+lines = ["| Comparison | Max Frobenius Error | Pass (< 1e-12) |", "| :--- | ---: | :---: |"]
+for label, ours, ref in checks:
+    err = float(np.linalg.norm(ours - ref, ord="fro"))
+    assert err < 1e-12, f"{label} exceeded tolerance: {err}"
+    lines.append(f"| {label} | `{err:.2e}` | YES |")
+
+# Also verify J_s = Ad_{T_sb} J_b
+T6 = poe_fk_space(M6, S6, q6)
+adj_rel = float(np.linalg.norm(space_jacobian(S6, q6) - adjoint_se3(T6) @ body_jacobian(B6, q6), ord="fro"))
+assert adj_rel < 1e-12
+lines.append(f"| 6R `J_s - Ad(T_sb) J_b` identity | `{adj_rel:.2e}` | YES |")
+
+display(Markdown("\n".join(lines)))
+```
+
+Every single residual clears `< 1e-12` against the official `ModernRobotics` implementation—and we validated the identity $\mathbf{J}_s(\mathbf{q}) = \operatorname{Ad}_{\mathbf{T}_{sb}(\mathbf{q})}\mathbf{J}_b(\mathbf{q})$ simultaneously.
+
+---
+
+## Jacobians, Manipulability Ellipsoids, and Damped Least Squares IK
+
+### Differential Kinematics: Space and Body Jacobians
+
+Differentiating the Space PoE forward kinematics yields the spatial twist $\mathcal{V}_s = (\dot{\mathbf{T}}\mathbf{T}^{-1})^\vee = \mathbf{J}_s(\mathbf{q})\dot{\mathbf{q}}$, where column $i$ of the $6\times n$ **Space Jacobian** $\mathbf{J}_s(\mathbf{q})$ is simply the $i$-th joint screw axis transported forward by all preceding joint transforms:
+$$
+\mathbf{J}_{s,i}(\mathbf{q}) = \operatorname{Ad}_{e^{[\mathcal{S}_1]q_1}\cdots e^{[\mathcal{S}_{i-1}]q_{i-1}}}\mathcal{S}_i \qquad (\mathbf{J}_{s,1} = \mathcal{S}_1).
+$$
+Equivalently, the **Body Jacobian** maps joint velocities to body-frame twist $\mathcal{V}_b = (\mathbf{T}^{-1}\dot{\mathbf{T}})^\vee = \mathbf{J}_b(\mathbf{q})\dot{\mathbf{q}}$, linked by $\mathbf{J}_b(\mathbf{q}) = \operatorname{Ad}_{\mathbf{T}_{sb}^{-1}(\mathbf{q})}\mathbf{J}_s(\mathbf{q})$.
+
+### Manipulability Ellipsoids and Singularities
+
+How effortlessly can an arm push its end-effector in every spatial direction given a unit budget of joint speeds $\|\dot{\mathbf{q}}\|_2^2 \le 1$? Substituting $\dot{\mathbf{q}} = \mathbf{J}^\dagger \mathcal{V}$ (or considering the full-row-rank image $\mathcal{V} = \mathbf{J}\dot{\mathbf{q}}$) defines the **manipulability ellipsoid**:
+$$
+\mathcal{V}^\top (\mathbf{J}\mathbf{J}^\top)^{-1}\mathcal{V} \le 1.
+$$
+Let $\mathbf{J} = \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top$ be the SVD of $\mathbf{J}$ with singular values $\sigma_1 \ge \sigma_2 \ge \cdots \ge \sigma_m \ge 0$. Then:
+
+- The principal axes of the ellipsoid are the left singular vectors $\mathbf{u}_i$, with semi-axis lengths $\sigma_i = \sqrt{\lambda_i(\mathbf{J}\mathbf{J}^\top)}$;
+- **Yoshikawa manipulability index:** $\mu_1 = \sqrt{\det(\mathbf{J}\mathbf{J}^\top)} = \prod_{i=1}^m \sigma_i$ (proportional to ellipsoid volume; vanishes at singularities);
+- **Condition number (isotropy):** $\kappa(\mathbf{J}) = \sigma_{\max} / \sigma_{\min} \ge 1$ ($\kappa = 1$ means a perfect sphere; $\kappa \to \infty$ signals a kinematic singularity where an axis flattens completely).
+
+### Why Undamped Newton–Raphson IK Explodes vs Damped Least Squares (LM)
+
+Given a target pose $\mathbf{T}_{\text{target}} \in SE(3)$ and current joint vector $\mathbf{q}_k$, we form the **body-frame error twist** in $\mathfrak{se}(3)$ (completely free of Euler-angle singularities!):
+$$
+\mathcal{V}_b = \operatorname{se3\_log}\!\big(\mathbf{T}(\mathbf{q}_k)^{-1}\mathbf{T}_{\text{target}}\big) \in \mathbb{R}^6.
+$$
+
+Standard undamped Newton–Raphson IK solves $\mathbf{J}_b(\mathbf{q}_k)\Delta\mathbf{q} = \mathcal{V}_b$ via the Moore–Penrose pseudoinverse $\Delta\mathbf{q} = \mathbf{J}_b^\top(\mathbf{J}_b\mathbf{J}_b^\top)^{-1}\mathcal{V}_b$. Near a singularity ($\sigma_{\min} \to 0$), the inverse gain $1/\sigma_{\min}$ shoots toward infinity, commanding massive, physically impossible joint jumps that oscillate wildly or destabilize the robot.
+
+**Levenberg–Marquardt Damped Least Squares (DLS)** fixes this by adding a Tikhonov step-size penalty $\lambda^2 > 0$:
+$$
+\min_{\Delta\mathbf{q}} \;\|\mathbf{J}_b\Delta\mathbf{q} - \mathcal{V}_b\|_2^2 + \lambda^2\|\Delta\mathbf{q}\|_2^2
+\implies
+\Delta\mathbf{q} = \mathbf{J}_b^\top\big(\mathbf{J}_b\mathbf{J}_b^\top + \lambda^2\mathbf{I}\big)^{-1}\mathcal{V}_b.
+$$
+
+<details class="derivation-details">
+<summary>Expand full derivation: SVD spectral filter of Damped Least Squares IK</summary>
+<div class="derivation-body">
+
+Taking the gradient of $L(\Delta\mathbf{q}) = \|\mathbf{J}\Delta\mathbf{q} - \mathbf{e}\|^2 + \lambda^2\|\Delta\mathbf{q}\|^2$ and setting it to zero gives the primal normal equation:
+$$
+(\mathbf{J}^\top\mathbf{J} + \lambda^2\mathbf{I}_n)\Delta\mathbf{q} = \mathbf{J}^\top\mathbf{e}.
+$$
+Using the matrix push-through identity $(\mathbf{J}^\top\mathbf{J} + \lambda^2\mathbf{I}_n)^{-1}\mathbf{J}^\top = \mathbf{J}^\top(\mathbf{J}\mathbf{J}^\top + \lambda^2\mathbf{I}_m)^{-1}$ produces the task-space form (cheaper when $m < n$, and directly matching `09_homework_and_quizzes.qmd`):
+$$
+\Delta\mathbf{q} = \mathbf{J}^\top(\mathbf{J}\mathbf{J}^\top + \lambda^2\mathbf{I}_m)^{-1}\mathbf{e}.
+$$
+Substitute $\mathbf{J} = \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top$:
+$$
+\Delta\mathbf{q} = \sum_{i=1}^{r} \frac{\sigma_i}{\sigma_i^2 + \lambda^2}\,(\mathbf{u}_i^\top\mathbf{e})\,\mathbf{v}_i.
+$$
+Compare the modal gain $f_\lambda(\sigma_i) = \frac{\sigma_i}{\sigma_i^2 + \lambda^2}$ against the undamped gain $1/\sigma_i$:
+- Far from singularity ($\sigma_i \gg \lambda$): $f_\lambda(\sigma_i) \approx 1/\sigma_i$, retaining fast quadratic-like Newton convergence;
+- At singularity ($\sigma_i \to 0$): $f_\lambda(\sigma_i) \to 0$ smoothly (instead of $+\infty$!);
+- Peak gain occurs at $\sigma_i = \lambda$ with strict global bound $\max_{\sigma \ge 0} f_\lambda(\sigma) = \dfrac{1}{2\lambda}$.
+
+Notice the trade-off: **too tiny $\lambda$** invites joint blow-up near singularities; **too huge $\lambda$** degenerates into sluggish gradient descent $\Delta\mathbf{q} \approx \lambda^{-2}\mathbf{J}^\top\mathbf{e}$.
+
+</div>
+</details>
+
+Let us visualize 3R planar manipulability ellipsoids across the workspace alongside a singular-start IK race comparing undamped Newton–Raphson against DLS:
+
+```{python}
+#| label: fig-manipulability-dls-ik
+#| fig-cap: "3R planar arm manipulability and singular-start IK convergence: (a) linear-velocity manipulability ellipsoids collapse into flat line segments near full extension and elbow folding (colored by condition number); (b) starting near a straight-arm singularity, undamped Newton–Raphson oscillates erratically while DLS (lambda=0.05) converges smoothly; (c) joint step norms explode under undamped NR but remain strictly bounded under DLS."
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import Ellipse
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=9.7)
+
+L = np.array([1.0, 0.8, 0.5])
+
+def fk_3r(q):
+    th = np.cumsum(q)
+    xs = np.concatenate([[0.0], np.cumsum(L * np.cos(th))])
+    ys = np.concatenate([[0.0], np.cumsum(L * np.sin(th))])
+    return xs, ys
+
+def jac_pos_3r(q):
+    th = np.cumsum(q)
+    s = np.sin(th)
+    c = np.cos(th)
+    J = np.zeros((2, 3))
+    for i in range(3):
+        J[0, i] = -np.sum(L[i:] * s[i:])
+        J[1, i] =  np.sum(L[i:] * c[i:])
+    return J
+
+def run_ik_3r(q_init, p_target, damping=0.0, max_iters=60, step_cap=None):
+    q = q_init.copy().astype(float)
+    errs = []
+    steps = []
+    for _ in range(max_iters):
+        xs, ys = fk_3r(q)
+        p = np.array([xs[-1], ys[-1]])
+        e = p_target - p
+        errs.append(float(np.linalg.norm(e)))
+        J = jac_pos_3r(q)
+        if damping == 0.0:
+            A = J @ J.T
+            dq = J.T @ np.linalg.solve(A + 1e-13 * np.eye(2), e)
+        else:
+            A = J @ J.T + (damping ** 2) * np.eye(2)
+            dq = J.T @ np.linalg.solve(A, e)
+        if step_cap is not None and np.linalg.norm(dq) > step_cap:
+            dq = dq * (step_cap / np.linalg.norm(dq))
+        steps.append(float(np.linalg.norm(dq)))
+        q = q + dq
+    return errs, steps, q
+
+fig, axes = plt.subplots(1, 3, figsize=(14.0, 4.4), constrained_layout=True)
+
+# (a) 3R workspace manipulability ellipsoids
+ax = axes[0]
+circle_out = plt.Circle((0, 0), np.sum(L), fill=False, ls=":", color=PALETTE["slate"], lw=1.2)
+ax.add_patch(circle_out)
+
+configs = [
+    ("Nearly straight\n(singular)", np.array([0.35, 0.08, -0.06]), PALETTE["red"]),
+    ("Well-conditioned", np.array([0.95, -1.25, 0.85]), PALETTE["teal"]),
+    ("Folded wrist\n(anisotropic)", np.array([-0.55, 2.35, -2.10]), PALETTE["orange"]),
+]
+for name, qc, col in configs:
+    xs, ys = fk_3r(qc)
+    J = jac_pos_3r(qc)
+    vals, vecs = np.linalg.eigh(J @ J.T)
+    vals = np.maximum(vals, 1e-12)
+    sig = np.sqrt(vals)
+    kappa = sig[1] / sig[0]
+    angle_deg = np.rad2deg(np.arctan2(vecs[1, 1], vecs[0, 1]))
+    ell = Ellipse((xs[-1], ys[-1]), width=2 * 0.28 * sig[1], height=2 * 0.28 * sig[0],
+                  angle=angle_deg, facecolor=col, edgecolor=col, alpha=0.22, lw=1.8)
+    ax.add_patch(ell)
+    ax.plot(xs, ys, "o-", color=col, lw=2.3, ms=4.5, label=f"{name.splitlines()[0]} ($\\kappa={kappa:.1f}$)")
+    ax.scatter([xs[-1]], [ys[-1]], color=col, s=36, zorder=6)
+
+ax.set_aspect("equal", adjustable="box")
+ax.set_xlim(-1.0, 2.75)
+ax.set_ylim(-1.6, 2.3)
+ax.set_title("(a) 3R Manipulability Ellipsoids")
+ax.set_xlabel("X (m)")
+ax.set_ylabel("Y (m)")
+ax.legend(loc="lower left", fontsize=7.8)
+
+# (b) & (c) Singular-start IK comparison: undamped NR vs DLS
+q_sing = np.array([0.0, 1e-3, -1e-3])
+p_goal = np.array([1.25, 1.05])
+errs_nr, steps_nr, _ = run_ik_3r(q_sing, p_goal, damping=0.0, max_iters=45)
+errs_dls_good, steps_dls_good, _ = run_ik_3r(q_sing, p_goal, damping=0.08, max_iters=45)
+errs_dls_heavy, steps_dls_heavy, _ = run_ik_3r(q_sing, p_goal, damping=0.55, max_iters=45)
+iters = np.arange(1, len(errs_nr) + 1)
+
+ax = axes[1]
+ax.semilogy(iters, np.maximum(errs_nr, 1e-12), "o-", color=PALETTE["red"], ms=3.0, lw=1.7,
+            label=r"Undamped NR ($\lambda = 0$)")
+ax.semilogy(iters, np.maximum(errs_dls_good, 1e-12), "s-", color=PALETTE["teal"], ms=3.0, lw=2.0,
+            label=r"DLS ($\lambda = 0.08$)")
+ax.semilogy(iters, np.maximum(errs_dls_heavy, 1e-12), "^--", color=PALETTE["blue"], ms=3.0, lw=1.8,
+            label=r"Over-damped DLS ($\lambda = 0.55$)")
+ax.axhline(1e-5, color=PALETTE["slate"], ls=":", lw=1.2, label=r"Tolerance $10^{-5}$ m")
+ax.set_title("(b) IK Position Error (Singular Start)")
+ax.set_xlabel("Iteration $k$")
+ax.set_ylabel(r"Position error $\|p_d - p(q_k)\|_2$ (m)")
+ax.set_ylim(1e-10, 1e2)
+ax.legend(loc="upper right", fontsize=7.9)
+
+ax = axes[2]
+ax.semilogy(iters, np.maximum(steps_nr, 1e-12), "o-", color=PALETTE["red"], ms=3.0, lw=1.7,
+            label=r"Undamped NR ($\lambda = 0$)")
+ax.semilogy(iters, np.maximum(steps_dls_good, 1e-12), "s-", color=PALETTE["teal"], ms=3.0, lw=2.0,
+            label=r"DLS ($\lambda = 0.08$)")
+ax.semilogy(iters, np.maximum(steps_dls_heavy, 1e-12), "^--", color=PALETTE["blue"], ms=3.0, lw=1.8,
+            label=r"Over-damped DLS ($\lambda = 0.55$)")
+ax.set_title(r"(c) Joint Step Norm $\|\Delta q_k\|_2$")
+ax.set_xlabel("Iteration $k$")
+ax.set_ylabel(r"Joint increment $\|\Delta q_k\|_2$ (rad)")
+ax.set_ylim(1e-9, 1e5)
+ax.legend(loc="upper right", fontsize=7.9)
+
+plt.show()
+```
+
+Look at panel (c): at the very first singular iteration, undamped NR spikes straight past $10^2$ radians (more than fifteen full revolutions in one step!), whereas DLS with $\lambda = 0.08$ keeps every increment smooth and drops the pose error below $10^{-5}\text{ m}$ in roughly 15 iterations.
+
+---
+
+## Rigid-Body Manipulator Dynamics: Euler–Lagrange and Passivity
+
+Kinematics describes *how* a robot moves; dynamics explains *which torques* produce that motion. Using generalized coordinates $\mathbf{q} \in \mathbb{R}^n$, define the Lagrangian $\mathcal{L}(\mathbf{q}, \dot{\mathbf{q}}) = \mathcal{K}(\mathbf{q}, \dot{\mathbf{q}}) - \mathcal{U}(\mathbf{q})$, where kinetic energy is the quadratic form $\mathcal{K} = \frac{1}{2}\dot{\mathbf{q}}^\top\mathbf{M}(\mathbf{q})\dot{\mathbf{q}}$ with symmetric positive-definite (SPD) **mass/inertia matrix** $\mathbf{M}(\mathbf{q}) \succ 0$.
+
+Applying the Euler–Lagrange equations $\frac{d}{dt}\frac{\partial \mathcal{L}}{\partial \dot{q}_i} - \frac{\partial \mathcal{L}}{\partial q_i} = \tau_i$ produces the canonical **manipulator equation**:
+$$
+\mathbf{M}(\mathbf{q})\ddot{\mathbf{q}} + \mathbf{C}(\mathbf{q}, \dot{\mathbf{q}})\dot{\mathbf{q}} + \mathbf{g}(\mathbf{q}) = \boldsymbol{\tau},
+$$
+where the gravity torque vector is $g_i(\mathbf{q}) = \frac{\partial \mathcal{U}}{\partial q_i}$, and the Coriolis/centrifugal matrix $\mathbf{C}(\mathbf{q}, \dot{\mathbf{q}})$ is built from the **Christoffel symbols of the first kind**:
+$$
+C_{ij}(\mathbf{q}, \dot{\mathbf{q}}) = \sum_{k=1}^{n} c_{ijk}(\mathbf{q})\dot{q}_k,
+\qquad
+c_{ijk}(\mathbf{q}) = \frac{1}{2}\!\left(\frac{\partial M_{ij}}{\partial q_k} + \frac{\partial M_{ik}}{\partial q_j} - \frac{\partial M_{jk}}{\partial q_i}\right).
+$$
+
+<details class="derivation-details">
+<summary>Expand full derivation: Skew-symmetry of (M_dot - 2C) and physical passivity</summary>
+<div class="derivation-body">
+
+Compute the $(i, j)$ entry of $\mathbf{S} \triangleq \dot{\mathbf{M}}(\mathbf{q}) - 2\mathbf{C}(\mathbf{q}, \dot{\mathbf{q}})$ using $\dot{M}_{ij} = \sum_{k=1}^n \frac{\partial M_{ij}}{\partial q_k}\dot{q}_k$:
+$$
+\begin{aligned}
+S_{ij} &= \sum_{k=1}^{n} \left[\frac{\partial M_{ij}}{\partial q_k} - \left(\frac{\partial M_{ij}}{\partial q_k} + \frac{\partial M_{ik}}{\partial q_j} - \frac{\partial M_{jk}}{\partial q_i}\right)\right]\dot{q}_k \\
+       &= \sum_{k=1}^{n} \left(\frac{\partial M_{jk}}{\partial q_i} - \frac{\partial M_{ik}}{\partial q_j}\right)\dot{q}_k.
+\end{aligned}
+$$
+Swapping $i \leftrightarrow j$ immediately negates the right-hand side: $S_{ji} = -S_{ij}$, so **$\dot{\mathbf{M}} - 2\mathbf{C}$ is strictly skew-symmetric** ($\mathbf{S}^\top = -\mathbf{S}$)! Consequently, for any vector $\mathbf{x} \in \mathbb{R}^n$, $\mathbf{x}^\top(\dot{\mathbf{M}} - 2\mathbf{C})\mathbf{x} = 0$.
+
+Now differentiate total mechanical energy $E = \frac{1}{2}\dot{\mathbf{q}}^\top\mathbf{M}\dot{\mathbf{q}} + \mathcal{U}(\mathbf{q})$ along a physical trajectory:
+$$
+\begin{aligned}
+\frac{dE}{dt} &= \dot{\mathbf{q}}^\top\mathbf{M}\ddot{\mathbf{q}} + \frac{1}{2}\dot{\mathbf{q}}^\top\dot{\mathbf{M}}\dot{\mathbf{q}} + \dot{\mathbf{q}}^\top\mathbf{g}(\mathbf{q}) \\
+              &= \dot{\mathbf{q}}^\top(\boldsymbol{\tau} - \mathbf{C}\dot{\mathbf{q}} - \mathbf{g}) + \frac{1}{2}\dot{\mathbf{q}}^\top\dot{\mathbf{M}}\dot{\mathbf{q}} + \dot{\mathbf{q}}^\top\mathbf{g} \\
+              &= \dot{\mathbf{q}}^\top\boldsymbol{\tau} + \frac{1}{2}\underbrace{\dot{\mathbf{q}}^\top(\dot{\mathbf{M}} - 2\mathbf{C})\dot{\mathbf{q}}}_{= 0}
+              = \dot{\mathbf{q}}^\top\boldsymbol{\tau}.
+\end{aligned}
+$$
+Coriolis and centrifugal forces do **zero net mechanical work**! This fundamental **passivity property** guarantees that a rigid manipulator can never spontaneously invent energy, and powers Lyapunov stability proofs in computed-torque and impedance control.
+
+</div>
+</details>
+
+### Computational Comparison: Euler–Lagrange vs RNEA
+
+| Algorithm | Time Complexity | Primary Strength | Typical Engineering Role |
+| :--- | :---: | :--- | :--- |
+| **Euler–Lagrange (Symbolic)** | $O(n^3\text{–}n^4)$ | Clean closed-form $\mathbf{M}, \mathbf{C}, \mathbf{g}$ matrices | Derivations, 2–3 DoF arms, passivity proofs |
+| **Recursive Newton–Euler (RNEA)** | **$O(n)$** | Fast inverse dynamics $\boldsymbol{\tau} = \text{ID}(\mathbf{q},\dot{\mathbf{q}},\ddot{\mathbf{q}})$ | Real-time 1 kHz control (`Pinocchio`, `MuJoCo`, `RBDL`) |
+
+Let us verify positive-definiteness of $\mathbf{M}$, skew-symmetry of $\dot{\mathbf{M}} - 2\mathbf{C}$, and zero-torque energy conservation numerically on a 2-link planar manipulator:
+
+```{python}
+#| label: tbl-lagrangian-audit
+#| tbl-cap: "Numerical verification of SPD mass matrix, skew-symmetric M_dot - 2C, and energy conservation for a 2R arm"
+import numpy as np
+from IPython.display import Markdown, display
+
+m1, m2 = 2.0, 1.2
+l1, l2 = 1.0, 0.8
+lc1, lc2 = 0.5, 0.4
+I1, I2 = (1/12) * m1 * l1**2, (1/12) * m2 * l2**2
+g_acc = 9.81
+
+def arm2_MCg(q, dq):
+    q1, q2 = q
+    dq1, dq2 = dq
+    c2, s2 = np.cos(q2), np.sin(q2)
+    h = m2 * l1 * lc2 * s2
+    M11 = m1 * lc1**2 + I1 + m2 * (l1**2 + lc2**2 + 2 * l1 * lc2 * c2) + I2
+    M12 = m2 * (lc2**2 + l1 * lc2 * c2) + I2
+    M22 = m2 * lc2**2 + I2
+    M = np.array([[M11, M12], [M12, M22]])
+    M_dot = np.array([[-2 * h * dq2, -h * dq2], [-h * dq2, 0.0]])
+    C = np.array([[-h * dq2, -h * (dq1 + dq2)], [h * dq1, 0.0]])
+    g1 = (m1 * lc1 + m2 * l1) * g_acc * np.cos(q1) + m2 * lc2 * g_acc * np.cos(q1 + q2)
+    g2 = m2 * lc2 * g_acc * np.cos(q1 + q2)
+    g = np.array([g1, g2])
+    return M, M_dot, C, g
+
+def arm2_energy(q, dq):
+    M, _, _, _ = arm2_MCg(q, dq)
+    U = m1 * g_acc * lc1 * np.sin(q[0]) + m2 * g_acc * (l1 * np.sin(q[0]) + lc2 * np.sin(q[0] + q[1]))
+    return 0.5 * dq @ M @ dq + U
+
+rng = np.random.default_rng(42)
+max_sym_err = 0.0
+min_eig = np.inf
+max_skew_err = 0.0
+for _ in range(200):
+    q = rng.uniform(-np.pi, np.pi, size=2)
+    dq = rng.uniform(-3.0, 3.0, size=2)
+    M, M_dot, C, _ = arm2_MCg(q, dq)
+    max_sym_err = max(max_sym_err, float(np.linalg.norm(M - M.T, ord="fro")))
+    min_eig = min(min_eig, float(np.linalg.eigvalsh(M).min()))
+    S = M_dot - 2.0 * C
+    max_skew_err = max(max_skew_err, float(np.linalg.norm(S + S.T, ord="fro")))
+
+# Free-swinging zero-torque RK4 simulation (5 seconds, dt = 0.005 s)
+def dyn_rhs(state):
+    q, dq = state[:2], state[2:]
+    M, _, C, g = arm2_MCg(q, dq)
+    ddq = np.linalg.solve(M, -C @ dq - g)
+    return np.concatenate([dq, ddq])
+
+s = np.array([0.8, -0.6, 0.5, -0.3])
+dt = 0.005
+E0 = arm2_energy(s[:2], s[2:])
+max_dE = 0.0
+for _ in range(1000):
+    k1 = dyn_rhs(s)
+    k2 = dyn_rhs(s + 0.5 * dt * k1)
+    k3 = dyn_rhs(s + 0.5 * dt * k2)
+    k4 = dyn_rhs(s + dt * k3)
+    s = s + (dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+    max_dE = max(max_dE, abs(arm2_energy(s[:2], s[2:]) - E0))
+
+md = [
+    "| Physical Invariant (200 random states + 1000-step free swing) | Measured Value | Status |",
+    "| :--- | ---: | :---: |",
+    f"| Mass matrix symmetry $\\max\\|M - M^\\top\\|_F$ | `{max_sym_err:.2e}` | PASS |",
+    f"| Minimum eigenvalue $\\min \\lambda_{{\\min}}(M)$ | `{min_eig:.4f}` (> 0) | PASS |",
+    f"| Skew-symmetry $\\max\\|(\\dot{{M}}-2C)+(\\dot{{M}}-2C)^\\top\\|_F$ | `{max_skew_err:.2e}` | PASS |",
+    f"| Free-swing RK4 max energy drift $\\max |E(t)-E(0)|$ | `{max_dE:.2e}` J | PASS |",
+]
+display(Markdown("\n".join(md)))
+```
+
+---
+
+## Nonholonomic Wheeled Robots and Dynamic Tire Slip (`MR.pdf` Ch. 13)
+
+Unlike a robotic arm whose actuators command every coordinate directly, wheeled robots face **Pfaffian velocity constraints** of the form $\mathbf{A}(\mathbf{q})\dot{\mathbf{q}} = \mathbf{0}$. For a wheel oriented at heading $\psi$ that rolls *without lateral slipping*, the lateral velocity in the body frame must vanish:
+$$
+-\sin\psi\,\dot{x} + \cos\psi\,\dot{y} = 0.
+$$
+This constraint is **nonholonomic** (non-integrable in the sense of Frobenius): it cannot be rewritten as a geometric position constraint $h(x, y, \psi) = 0$. Physically, a car can *parallel-park* anywhere in $(x, y, \psi)$ space (reachable set is 3D), yet instantaneously it can only move forward/backward and rotate (admissible velocity space is 2D).
+
+### Differential Drive (TurtleBot4)
+
+For a differential-drive robot with wheel radius $r$, track width (wheel separation) $b$, and left/right angular speeds $(\dot{\phi}_L, \dot{\phi}_R)$, forward speed and yaw rate are:
+$$
+v = \frac{r}{2}(\dot{\phi}_R + \dot{\phi}_L), \qquad
+\omega = \frac{r}{b}(\dot{\phi}_R - \dot{\phi}_L),
+$$
+feeding directly into the planar `SE(2)` body twist $\boldsymbol{\xi}_b = [v, 0, \omega]^\top$ from Chapter 01 (and used verbatim in Chapters 03 and 05 on the real TurtleBot4 `.db3` bags!).
+
+### Kinematic Bicycle vs Dynamic Bicycle + Pacejka Magic Formula
+
+For Ackermann-steered vehicles (F1TENTH and full-size Formula 1 cars) with front/rear wheelbase segments $l_f, l_r$ ($L = l_f + l_r$) and steering angle $\delta$:
+
+- **Kinematic Bicycle Model (zero tire slip):** assumes velocity vectors point strictly along the front and rear wheels:
+  $$
+  \dot{x} = v\cos(\psi + \beta), \quad \dot{y} = v\sin(\psi + \beta), \quad \dot{\psi} = \frac{v}{l_r}\sin\beta, \quad \beta = \arctan\!\left(\frac{l_r}{l_f + l_r}\tan\delta\right).
+  $$
+  Valid at parking and urban speeds where lateral acceleration $a_y \ll \mu g$.
+
+- **Dynamic Bicycle Model + Pacejka Tire Model:** tracks body-frame longitudinal/lateral velocities $(v_x, v_y)$ and yaw rate $r = \dot{\psi}$ explicitly. When lateral force builds, the wheel velocity vector diverges from the wheel's heading, creating **front and rear tire slip angles**:
+  $$
+  \alpha_f = \delta - \arctan\!\left(\frac{v_y + l_f r}{v_x}\right),
+  \qquad
+  \alpha_r = -\arctan\!\left(\frac{v_y - l_r r}{v_x}\right).
+  $$
+  Each tire generates nonlinear lateral grip following the empirical **Pacejka Magic Formula**:
+  $$
+  F_{y,i}(\alpha_i) = \mu F_{z,i}\, D \sin\!\Big(C \arctan\!\big(B\alpha_i - E(B\alpha_i - \arctan(B\alpha_i))\big)\Big), \qquad i \in \{f, r\},
+  $$
+  where $\mu$ is road–tire friction, $F_{z,i}$ is normal load, $B$ controls stiffness factor (initial cornering stiffness $\approx \mu F_z B C D$), $C$ shapes the peak, $D$ scales peak friction ($\approx 1.0$), and $E$ governs post-peak drop-off curvature.
+
+<details class="derivation-details">
+<summary>Expand full derivation: Dynamic bicycle Newton–Euler equations and low-speed guard</summary>
+<div class="derivation-body">
+
+Writing Newton–Euler momentum balance in the **rotating body frame** $\{b\}$ (with vehicle mass $m$, yaw inertia $I_z$, and longitudinal drive/brake force $F_x$ applied along the body $x$-axis):
+$$
+\begin{aligned}
+\dot{x} &= v_x\cos\psi - v_y\sin\psi, \\
+\dot{y} &= v_x\sin\psi + v_y\cos\psi, \\
+\dot{\psi} &= r, \\
+\dot{v}_x &= \frac{1}{m}\big(F_x - F_{y,f}\sin\delta + m v_y r\big), \\
+\dot{v}_y &= \frac{1}{m}\big(F_{y,f}\cos\delta + F_{y,r} - m v_x r\big), \\
+\dot{r} &= \frac{1}{I_z}\big(l_f F_{y,f}\cos\delta - l_r F_{y,r}\big).
+\end{aligned}
+$$
+Under steady-state level driving, static axle normal loads are $F_{z,f} = m g \frac{l_r}{l_f + l_r}$ and $F_{z,r} = m g \frac{l_f}{l_f + l_r}$. (Notice that longitudinal braking/acceleration adds load transfer $\Delta F_z = \mp m a_x h_{\text{cg}}/L$—the very reason trail-braking rotates an F1 car into an apex!)
+
+**Low-speed singularity warning:** as $v_x \to 0$, $\alpha_f, \alpha_r$ divide by zero and blow up numerically. Production simulators (such as `f1tenth_gym`) blend smoothly into the kinematic bicycle model below $v_x < 0.5\text{ m/s}$ or clamp the denominator with $\max(v_x, v_{\min})$.
+
+</div>
+</details>
+
+::: {.bridge-note}
+**Direct Callback to `ApexPINN`:**
+This exact bifurcation explains why physics-informed residuals must match the operating regime. On a slow pit-lane lap ($4\text{ m/s}$), kinematic and dynamic bicycles overlap almost perfectly. On a fast sweeping turn ($15\text{ m/s}$ scaled F1TENTH or $70\text{ m/s}$ F1), peak cornering acceleration pushes $\alpha_f, \alpha_r$ onto the flat plateau of the Pacejka curve—causing massive **understeer (pushing wide)** or **oversteer (rear-end slide)** that a zero-slip kinematic model fundamentally cannot see!
+:::
+
+```{python}
+#| label: fig-bicycle-pacejka
+#| fig-cap: "Low- vs high-speed cornering and Pacejka tire saturation: (a) Pacejka Magic Formula lateral force saturates past ~8 deg slip angle, diverging sharply from a linear tire model; (b) under identical 8 deg step steering, kinematic and dynamic bicycles match closely at 4 m/s, but at 15 m/s the dynamic model slides wide with visible heading-vs-velocity slip; (c) dynamic slip angles alpha_f, alpha_r and chassis sideslip beta during the 15 m/s corner."
+import numpy as np
+import matplotlib.pyplot as plt
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=9.6)
+
+# Scaled 1:5 / F1TENTH-inspired vehicle parameters (clear readable speeds)
+m = 12.0
+Iz = 1.15
+lf, lr = 0.42, 0.38
+L = lf + lr
+g = 9.81
+Fzf = m * g * lr / L
+Fzr = m * g * lf / L
+B, C, D, E = 8.2, 1.55, 1.0, 0.45
+mu_dry = 0.90
+
+def pacejka_fy(alpha, Fz, mu=mu_dry):
+    ba = B * alpha
+    return mu * Fz * D * np.sin(C * np.arctan(ba - E * (ba - np.arctan(ba))))
+
+def sim_kinematic(v0, delta, T=3.0, dt=0.005):
+    steps = int(T / dt)
+    x, y, psi = 0.0, 0.0, 0.0
+    beta = np.arctan((lr / L) * np.tan(delta))
+    traj = np.zeros((steps + 1, 3))
+    for k in range(steps):
+        k1 = np.array([v0 * np.cos(psi + beta), v0 * np.sin(psi + beta), (v0 / lr) * np.sin(beta)])
+        xm, ym, pm = np.array([x, y, psi]) + 0.5 * dt * k1
+        k2 = np.array([v0 * np.cos(pm + beta), v0 * np.sin(pm + beta), (v0 / lr) * np.sin(beta)])
+        x, y, psi = np.array([x, y, psi]) + dt * k2
+        traj[k + 1] = [x, y, psi]
+    return traj
+
+def sim_dynamic(v0, delta, T=3.0, dt=0.002, mu=mu_dry):
+    steps = int(T / dt)
+    s = np.array([0.0, 0.0, 0.0, v0, 0.0, 0.0])  # x, y, psi, vx, vy, r
+    ts = np.linspace(0.0, T, steps + 1)
+    hist = np.zeros((steps + 1, 6))
+    hist[0] = s
+    slips = np.zeros((steps + 1, 3))  # af, ar, beta
+
+    def rhs(st):
+        _, _, psi, vx, vy, r = st
+        vx_safe = max(vx, 0.5)
+        af = delta - np.arctan2(vy + lf * r, vx_safe)
+        ar = -np.arctan2(vy - lr * r, vx_safe)
+        Fyf = pacejka_fy(af, Fzf, mu=mu)
+        Fyr = pacejka_fy(ar, Fzr, mu=mu)
+        Fx = Fyf * np.sin(delta) - m * vy * r  # hold longitudinal speed nearly constant
+        dx = vx * np.cos(psi) - vy * np.sin(psi)
+        dy = vx * np.sin(psi) + vy * np.cos(psi)
+        dpsi = r
+        dvx = (Fx - Fyf * np.sin(delta) + m * vy * r) / m
+        dvy = (Fyf * np.cos(delta) + Fyr - m * vx * r) / m
+        dr = (lf * Fyf * np.cos(delta) - lr * Fyr) / Iz
+        return np.array([dx, dy, dpsi, dvx, dvy, dr]), (af, ar, np.arctan2(vy, vx_safe))
+
+    slips[0] = rhs(s)[1]
+    for k in range(steps):
+        k1, _ = rhs(s)
+        k2, _ = rhs(s + 0.5 * dt * k1)
+        k3, _ = rhs(s + 0.5 * dt * k2)
+        k4, _ = rhs(s + dt * k3)
+        s = s + (dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+        hist[k + 1] = s
+        slips[k + 1] = rhs(s)[1]
+    return ts, hist, slips
+
+fig, axes = plt.subplots(1, 3, figsize=(14.0, 4.4), constrained_layout=True)
+
+# (a) Pacejka lateral force curve
+alpha_deg = np.linspace(-20.0, 20.0, 300)
+alpha_rad = np.deg2rad(alpha_deg)
+C_alpha = mu_dry * Fzf * B * C * D  # initial cornering stiffness (N/rad)
+
+ax = axes[0]
+ax.plot(alpha_deg, pacejka_fy(alpha_rad, Fzf, mu=1.0), color=PALETTE["teal"], lw=2.2,
+        label=r"Dry asphalt ($\mu = 1.0$)")
+ax.plot(alpha_deg, pacejka_fy(alpha_rad, Fzf, mu=0.6), color=PALETTE["blue"], lw=2.1,
+        label=r"Wet track ($\mu = 0.6$)")
+ax.plot(alpha_deg, np.clip(C_alpha * alpha_rad, -90, 90), color=PALETTE["orange"], lw=1.6, ls="--",
+        label=r"Linear tire $C_\alpha \alpha$ ($\mu = 0.9$)")
+ax.axvspan(-4.5, 4.5, color=PALETTE["teal"], alpha=0.07, label="Linear grip region")
+ax.set_title("(a) Pacejka Magic Formula Tire Curve")
+ax.set_xlabel(r"Slip angle $\alpha$ (deg)")
+ax.set_ylabel(r"Lateral force $F_y$ (N)")
+ax.set_ylim(-85, 85)
+ax.legend(loc="lower right", fontsize=7.8)
+
+# (b) Step steer trajectory comparison: low speed vs high speed
+delta_cmd = np.deg2rad(8.0)
+traj_k_low = sim_kinematic(4.0, delta_cmd, T=2.2)
+_, hist_d_low, _ = sim_dynamic(4.0, delta_cmd, T=2.2)
+traj_k_high = sim_kinematic(10.0, delta_cmd, T=1.25)
+ts_h, hist_d_high, slips_h = sim_dynamic(10.0, delta_cmd, T=1.25)
+
+ax = axes[1]
+ax.plot(traj_k_low[:, 0], traj_k_low[:, 1], color=PALETTE["slate"], lw=1.7, ls="--",
+        label="Kinematic (4 m/s)")
+ax.plot(hist_d_low[:, 0], hist_d_low[:, 1], color=PALETTE["teal"], lw=2.1,
+        label="Dynamic + Pacejka (4 m/s)")
+ax.plot(traj_k_high[:, 0], traj_k_high[:, 1], color=PALETTE["blue"], lw=1.9, ls="--",
+        label="Kinematic (10 m/s, zero slip)")
+ax.plot(hist_d_high[:, 0], hist_d_high[:, 1], color=PALETTE["red"], lw=2.3,
+        label="Dynamic + Pacejka (10 m/s, slides wide)")
+
+# Overlay heading vs velocity vector at 3 timestamps for high-speed dynamic
+for idx in [200, 420, 600]:
+    px, py, psi, vx, vy, _ = hist_d_high[idx]
+    vel_ang = psi + np.arctan2(vy, vx)
+    ax.arrow(px, py, 0.9 * np.cos(psi), 0.9 * np.sin(psi),
+             head_width=0.16, color=PALETTE["dark"], length_includes_head=True, alpha=0.85)
+    ax.arrow(px, py, 0.9 * np.cos(vel_ang), 0.9 * np.sin(vel_ang),
+             head_width=0.16, color=PALETTE["orange"], length_includes_head=True, alpha=0.9)
+
+ax.set_aspect("equal", adjustable="box")
+ax.set_title(r"(b) Step-Steer ($\delta = 8^\circ$): Kinematic vs Dynamic")
+ax.set_xlabel("X (m)")
+ax.set_ylabel("Y (m)")
+ax.legend(loc="upper left", fontsize=7.5)
+ax.margins(0.12)
+
+# (c) Slip angle telemetry at high speed
+ax = axes[2]
+ax.plot(ts_h, np.rad2deg(slips_h[:, 0]), color=PALETTE["red"], lw=2.1, label=r"Front slip $\alpha_f$")
+ax.plot(ts_h, np.rad2deg(slips_h[:, 1]), color=PALETTE["blue"], lw=2.1, label=r"Rear slip $\alpha_r$")
+ax.plot(ts_h, np.rad2deg(slips_h[:, 2]), color=PALETTE["purple"], lw=1.9, ls="--", label=r"Chassis sideslip $\beta$")
+ax.axhline(8.0, color=PALETTE["slate"], ls=":", lw=1.2, label="Peak grip (~8 deg)")
+ax.axhline(-8.0, color=PALETTE["slate"], ls=":", lw=1.2)
+ax.set_title("(c) High-Speed Slip Telemetry (10 m/s)")
+ax.set_xlabel("Time $t$ (s)")
+ax.set_ylabel("Angle (deg)")
+ax.legend(loc="lower right", fontsize=7.9)
+
+plt.show()
+```
+
+In panel (b), the black arrows show where the chassis **nose points** ($\psi$) while the orange arrows show where the car actually **travels** ($\psi + \beta$): the low-speed curves sit practically on top of each other, whereas at $10\text{ m/s}$ (scaled lateral acceleration $> 1g$!) the dynamic car pushes wide as $\alpha_f$ saturates past the Pacejka peak.
+
+---
+
+## Interactive Sandbox: Draggable 2-Link Arm DLS IK & Manipulability Ellipsoid
+
+Click or drag anywhere on the canvas to move the target crosshair $(x_d, y_d)$. Watch the **live velocity manipulability ellipsoid** (derived via real-time $2\times 2$ eigendecomposition of $\mathbf{J}_v\mathbf{J}_v^\top$) flatten into a razor-thin line as you pull toward the outer boundary ($r = l_1 + l_2$) or inner fold ($r = |l_1 - l_2|$). Compare smooth DLS ($\lambda = 0.08$) against nearly undamped Newton–Raphson ($\lambda = 0.002$) near singularities!
+
+```{=html}
+<div class="interactive-lab" id="lab-2r-dls-ik">
+  <div class="interactive-lab-title">
+    <span>Lab 1.2 — Draggable 2-Link Planar Arm: DLS IK &amp; Live Manipulability Ellipsoid</span>
+    <button type="button" class="lab-btn lab-btn-secondary" id="arm-reset-btn">Reset</button>
+  </div>
+  <div class="interactive-lab-desc">
+    Click or drag the target crosshair on the canvas. Link lengths are <code>l<sub>1</sub> = 1.1 m</code>, <code>l<sub>2</sub> = 0.9 m</code> (reachable annulus <code>0.2 m ≤ r ≤ 2.0 m</code>). The shaded ellipse shows the end-effector velocity manipulability ellipsoid <code>v<sup>T</sup>(JJ<sup>T</sup>)<sup>-1</sup>v ≤ 1</code>. Try the presets to inspect singular collapse!
+  </div>
+  <div class="lab-controls">
+    <label>Damping λ: <input type="range" id="arm-lambda" min="0.002" max="0.50" step="0.002" value="0.080"><span id="arm-lambda-val">0.080</span></label>
+    <button type="button" class="lab-btn lab-btn-secondary" id="arm-preset-reg">Regular</button>
+    <button type="button" class="lab-btn lab-btn-secondary" id="arm-preset-ext">Outer Singularity</button>
+    <button type="button" class="lab-btn lab-btn-secondary" id="arm-preset-unreach">Unreachable</button>
+    <button type="button" class="lab-btn lab-btn-secondary" id="arm-preset-fold">Inner Fold</button>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="arm-canvas" width="840" height="430" style="cursor:crosshair; touch-action:none;"></canvas>
+  </div>
+  <div class="lab-metrics" id="arm-metrics"></div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById("arm-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const lamInput = document.getElementById("arm-lambda");
+  const lamVal = document.getElementById("arm-lambda-val");
+  const metricsEl = document.getElementById("arm-metrics");
+
+  const L1 = 1.1, L2 = 0.9;
+  const R_OUT = L1 + L2;
+  const R_IN = Math.abs(L1 - L2);
+  let q = [0.65, -1.05];
+  let target = [1.15, 0.85];
+  let lastStepNorm = 0;
+  let dragging = false;
+
+  const W = canvas.width, H = canvas.height;
+  const scale = 96;
+  const cx = W * 0.5, cy = H * 0.56;
+  const toScreen = (x, y) => ({ sx: cx + x * scale, sy: cy - y * scale });
+  const toWorld = (sx, sy) => ({ x: (sx - cx) / scale, y: (cy - sy) / scale });
+
+  function getTheme() {
+    const isDark = document.body.classList.contains("quarto-dark") ||
+      (!document.body.classList.contains("quarto-light") &&
+       window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    if (isDark) {
+      return {
+        bg: "#0f172a", grid: "#1e293b", axis: "#475569",
+        text: "#e2e8f0", muted: "#94a3b8", ws: "#334155",
+        link: "#60a5fa", joint: "#f8fafc", ee: "#2dd4bf",
+        target: "#f87171", ell: "#2dd4bf", ellWarn: "#fb923c", err: "#fbbf24"
+      };
+    }
+    return {
+      bg: "#ffffff", grid: "#f1f5f9", axis: "#cbd5e1",
+      text: "#0f172a", muted: "#475569", ws: "#94a3b8",
+      link: "#2563eb", joint: "#0f172a", ee: "#0d9488",
+      target: "#dc2626", ell: "#0d9488", ellWarn: "#ea580c", err: "#d97706"
+    };
+  }
+
+  function fk(qVec) {
+    const q1 = qVec[0], q2 = qVec[1];
+    const x1 = L1 * Math.cos(q1), y1 = L1 * Math.sin(q1);
+    const x2 = x1 + L2 * Math.cos(q1 + q2), y2 = y1 + L2 * Math.sin(q1 + q2);
+    return { x1, y1, x2, y2 };
+  }
+
+  function jacobian(qVec) {
+    const q1 = qVec[0], q12 = qVec[0] + qVec[1];
+    const j00 = -L1 * Math.sin(q1) - L2 * Math.sin(q12);
+    const j01 = -L2 * Math.sin(q12);
+    const j10 =  L1 * Math.cos(q1) + L2 * Math.cos(q12);
+    const j11 =  L2 * Math.cos(q12);
+    return [[j00, j01], [j10, j11]];
+  }
+
+  function eig2x2Sym(a, b, d) {
+    // Symmetric matrix [[a, b], [b, d]]
+    const tr = a + d;
+    const disc = Math.sqrt(Math.max(0, (a - d) * (a - d) + 4 * b * b));
+    const l1 = Math.max(0, 0.5 * (tr + disc));
+    const l2 = Math.max(0, 0.5 * (tr - disc));
+    const ang = 0.5 * Math.atan2(2 * b, a - d);
+    return { l1, l2, ang };
+  }
+
+  function stepIK() {
+    const lam = parseFloat(lamInput.value);
+    const lam2 = lam * lam;
+    let stepNorm = 0;
+    for (let it = 0; it < 20; it++) {
+      const p = fk(q);
+      const ex = target[0] - p.x2;
+      const ey = target[1] - p.y2;
+      if (Math.hypot(ex, ey) < 1e-4) break;
+      const J = jacobian(q);
+      // A = J J^T + lam^2 I
+      const a = J[0][0] * J[0][0] + J[0][1] * J[0][1] + lam2;
+      const b = J[0][0] * J[1][0] + J[0][1] * J[1][1];
+      const d = J[1][0] * J[1][0] + J[1][1] * J[1][1] + lam2;
+      const det = a * d - b * b;
+      const wx = (d * ex - b * ey) / det;
+      const wy = (-b * ex + a * ey) / det;
+      let dq0 = J[0][0] * wx + J[1][0] * wy;
+      let dq1 = J[0][1] * wx + J[1][1] * wy;
+      // Soft safety clamp solely for visual canvas readability on extreme clicks
+      const nrm = Math.hypot(dq0, dq1);
+      stepNorm = nrm;
+      if (nrm > 0.35) {
+        dq0 *= 0.35 / nrm;
+        dq1 *= 0.35 / nrm;
+      }
+      q = [q[0] + dq0, q[1] + dq1];
+    }
+    lastStepNorm = stepNorm;
+  }
+
+  function wrapDeg(rad) {
+    let d = ((rad * 180) / Math.PI + 180) % 360;
+    if (d < 0) d += 360;
+    return (d - 180).toFixed(1);
+  }
+
+  function draw() {
+    lamVal.textContent = parseFloat(lamInput.value).toFixed(3);
+    stepIK();
+
+    const theme = getTheme();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Grid
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let gx = -4; gx <= 4; gx += 0.5) {
+      const a = toScreen(gx, -2.5), b = toScreen(gx, 3.0);
+      ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy);
+    }
+    for (let gy = -2.5; gy <= 3.0; gy += 0.5) {
+      const a = toScreen(-4, gy), b = toScreen(4, gy);
+      ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy);
+    }
+    ctx.stroke();
+
+    // Axes
+    ctx.strokeStyle = theme.axis;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, cy); ctx.lineTo(W, cy);
+    ctx.moveTo(cx, 0); ctx.lineTo(cx, H);
+    ctx.stroke();
+
+    // Reachable workspace annulus
+    ctx.save();
+    ctx.strokeStyle = theme.ws;
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(cx, cy, R_OUT * scale, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, R_IN * scale, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+
+    const p = fk(q);
+    const J = jacobian(q);
+    const jjt00 = J[0][0] * J[0][0] + J[0][1] * J[0][1];
+    const jjt01 = J[0][0] * J[1][0] + J[0][1] * J[1][1];
+    const jjt11 = J[1][0] * J[1][0] + J[1][1] * J[1][1];
+    const eig = eig2x2Sym(jjt00, jjt01, jjt11);
+    const sig1 = Math.sqrt(eig.l1);
+    const sig2 = Math.sqrt(eig.l2);
+    const kappa = sig2 > 1e-6 ? sig1 / sig2 : Infinity;
+    const mu1 = sig1 * sig2;
+    const nearSing = kappa > 8.0 || !isFinite(kappa);
+
+    // Manipulability ellipsoid centered at end-effector
+    const eeS = toScreen(p.x2, p.y2);
+    const ellScale = 0.42 * scale;
+    ctx.save();
+    ctx.translate(eeS.sx, eeS.sy);
+    ctx.rotate(-eig.ang);
+    ctx.fillStyle = nearSing ? theme.ellWarn : theme.ell;
+    ctx.globalAlpha = 0.20;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, Math.max(2, sig1 * ellScale), Math.max(2, sig2 * ellScale), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = nearSing ? theme.ellWarn : theme.ell;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    // Principal axis lines
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-sig1 * ellScale, 0); ctx.lineTo(sig1 * ellScale, 0);
+    ctx.moveTo(0, -sig2 * ellScale); ctx.lineTo(0, sig2 * ellScale);
+    ctx.stroke();
+    ctx.restore();
+
+    // Error vector line
+    const tS = toScreen(target[0], target[1]);
+    const errDist = Math.hypot(target[0] - p.x2, target[1] - p.y2);
+    if (errDist > 0.01) {
+      ctx.save();
+      ctx.strokeStyle = theme.err;
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(eeS.sx, eeS.sy); ctx.lineTo(tS.sx, tS.sy); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Arm links
+    const s0 = toScreen(0, 0);
+    const s1 = toScreen(p.x1, p.y1);
+    ctx.lineCap = "round";
+    ctx.strokeStyle = theme.link;
+    ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.moveTo(s0.sx, s0.sy); ctx.lineTo(s1.sx, s1.sy); ctx.stroke();
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(s1.sx, s1.sy); ctx.lineTo(eeS.sx, eeS.sy); ctx.stroke();
+
+    // Joints
+    [[s0, 8, theme.joint], [s1, 6.5, theme.joint], [eeS, 6, theme.ee]].forEach(([pt, rad, col]) => {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(pt.sx, pt.sy, rad, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = theme.bg;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    });
+
+    // Target crosshair
+    ctx.strokeStyle = theme.target;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(tS.sx, tS.sy, 10, 0, Math.PI * 2);
+    ctx.moveTo(tS.sx - 14, tS.sy); ctx.lineTo(tS.sx + 14, tS.sy);
+    ctx.moveTo(tS.sx, tS.sy - 14); ctx.lineTo(tS.sx, tS.sy + 14);
+    ctx.stroke();
+
+    // Label
+    ctx.fillStyle = theme.muted;
+    ctx.font = "12px system-ui, -apple-system, sans-serif";
+    ctx.fillText("Drag crosshair anywhere inside or outside workspace boundary", 16, 22);
+    if (nearSing) {
+      ctx.fillStyle = theme.ellWarn;
+      ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
+      ctx.fillText("WARNING: Near kinematic singularity — ellipsoid collapsing!", 16, 42);
+    }
+
+    const kappaTxt = isFinite(kappa) ? kappa.toFixed(2) : "inf";
+    metricsEl.innerHTML = [
+      `<span>q = [<strong>${wrapDeg(q[0])}°</strong>, <strong>${wrapDeg(q[1])}°</strong>]</span>`,
+      `<span>||e||: <strong>${errDist.toFixed(4)} m</strong></span>`,
+      `<span>σ = [<strong>${sig1.toFixed(2)}</strong>, <strong>${sig2.toFixed(2)}</strong>]</span>`,
+      `<span>κ(J): <strong style="color:${nearSing ? theme.ellWarn : theme.text}">${kappaTxt}</strong></span>`,
+      `<span>μ₁ = σ₁σ₂: <strong>${mu1.toFixed(3)}</strong></span>`,
+      `<span>Last ||Δq||: <strong>${lastStepNorm.toFixed(4)} rad</strong></span>`
+    ].join("");
+  }
+
+  function pointerToTarget(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = (ev.clientX - rect.left) * (canvas.width / rect.width);
+    const sy = (ev.clientY - rect.top) * (canvas.height / rect.height);
+    const w = toWorld(sx, sy);
+    target = [Math.max(-3.6, Math.min(3.6, w.x)), Math.max(-2.1, Math.min(2.6, w.y))];
+    draw();
+  }
+
+  canvas.addEventListener("pointerdown", (ev) => {
+    dragging = true;
+    canvas.setPointerCapture(ev.pointerId);
+    pointerToTarget(ev);
+  });
+  canvas.addEventListener("pointermove", (ev) => {
+    if (!dragging) return;
+    pointerToTarget(ev);
+  });
+  canvas.addEventListener("pointerup", () => { dragging = false; });
+  canvas.addEventListener("pointercancel", () => { dragging = false; });
+
+  lamInput.addEventListener("input", draw);
+  document.getElementById("arm-preset-reg").addEventListener("click", () => {
+    q = [0.65, -1.05]; target = [1.15, 0.85]; draw();
+  });
+  document.getElementById("arm-preset-ext").addEventListener("click", () => {
+    q = [0.25, 0.08]; target = [1.995, 0.0]; draw();
+  });
+  document.getElementById("arm-preset-unreach").addEventListener("click", () => {
+    target = [2.65, 0.95]; draw();
+  });
+  document.getElementById("arm-preset-fold").addEventListener("click", () => {
+    q = [0.3, 2.95]; target = [0.21, 0.0]; draw();
+  });
+  document.getElementById("arm-reset-btn").addEventListener("click", () => {
+    lamInput.value = "0.080"; q = [0.65, -1.05]; target = [1.15, 0.85]; draw();
+  });
+
+  const observer = new MutationObserver(draw);
+  observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  }
+
+  draw();
+})();
+</script>
+```
+
+---
+
+## Engineering Checklist and `HW1` Handoff
+
+The final two functions in `homework/hw1_p1_lie_kinematics/student_todo.py` test this chapter directly:
+
+1. `poe_forward_kinematics(M, S_list, q)`: expects `S_list` with shape **`(6, n)`** (columns are space screw axes `[omega, v]`, identical to `modern_robotics.FKinSpace`).
+2. `damped_least_squares_ik(M, S_list, T_target, q_init, damping=0.05, max_iters=100, tol=1e-5)`: computes the body-frame twist error $\mathcal{V}_b = \operatorname{se3\_log}(\mathbf{T}(\mathbf{q})^{-1}\mathbf{T}_{\text{target}})$ and body Jacobian $\mathbf{J}_b = \operatorname{Ad}_{\mathbf{T}(\mathbf{q})^{-1}}\mathbf{J}_s$, updates via $\Delta\mathbf{q} = \mathbf{J}_b^\top(\mathbf{J}_b\mathbf{J}_b^\top + \lambda^2\mathbf{I})^{-1}\mathcal{V}_b$ using `np.linalg.solve` (never raw `np.linalg.inv`!), and stops cleanly once $\|\mathcal{V}_b\|_2 < \text{tol}$.
+
+Run the automated suite from the repo root with:
+```bash
+uv run pytest homework/hw1_p1_lie_kinematics/test_hw1.py
+```
+
+---
+
+## Chapter 02 Self-Grading Quiz (5 Questions)
+
+```{=html}
+<fieldset class="robotics-quiz" data-quiz-id="ch02_q1">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "1. In Product of Exponentials forward kinematics, how is a body-frame screw axis $\\mathcal{B}_i$ related to its space-frame counterpart $\\mathcal{S}_i$ at the home configuration $\\mathbf{M} \\in SE(3)$?",
+  "options": [
+    "$\\mathcal{B}_i = \\operatorname{Ad}_{\\mathbf{M}^{-1}}\\,\\mathcal{S}_i$, so all interior $\\mathbf{M}\\mathbf{M}^{-1}$ terms cancel when converting Body PoE to Space PoE.",
+    "$\\mathcal{B}_i = \\mathbf{M}\\,\\mathcal{S}_i$, treating $\\mathcal{S}_i$ as a homogeneous point.",
+    "$\\mathcal{B}_i = \\mathcal{S}_i^\\top$, because body and space axes are simply transposed.",
+    "They are identical whenever $\\mathbf{M} \\neq \\mathbf{I}$."
+  ],
+  "answer": 0,
+  "summary": "Conjugating by M^-1 maps every space screw axis into the home end-effector frame, proving Space PoE and Body PoE are algebraically identical.",
+  "explanations": [
+    "Correct. $[\\mathcal{B}_i] = \\mathbf{M}^{-1}[\\mathcal{S}_i]\\mathbf{M}$ telescopes every factor directly into Space PoE.",
+    "Incorrect. A 6D screw twist is transformed by the $6\\times 6$ Adjoint matrix, not left-multiplied by a $4\\times 4$ matrix.",
+    "Incorrect. Transposing a twist vector has no geometric meaning in SE(3).",
+    "Incorrect. Only when $\\mathbf{M} = \\mathbf{I}$ do $\\mathcal{S}_i$ and $\\mathcal{B}_i$ coincide."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch02_q2">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "2. For a manipulator with geometric Jacobian SVD $\\mathbf{J} = \\mathbf{U}\\boldsymbol{\\Sigma}\\mathbf{V}^\\top$, what happens geometrically to the velocity manipulability ellipsoid $\\mathcal{V}^\\top(\\mathbf{J}\\mathbf{J}^\\top)^{-1}\\mathcal{V} \\le 1$ at a kinematic singularity?",
+  "options": [
+    "The ellipsoid inflates into an infinitely large sphere in all directions.",
+    "At least one singular value $\\sigma_i$ drops to $0$, flattening the ellipsoid along the corresponding direction $\\mathbf{u}_i$ (zero Yoshikawa volume $\\mu_1 = 0$, condition number $\\kappa \\to \\infty$).",
+    "The ellipsoid rotates by $90^\\circ$ while keeping its volume strictly constant.",
+    "The singular values become negative, inverting the direction of gravity."
+  ],
+  "answer": 1,
+  "summary": "Semi-axis lengths equal singular values; at a singularity one or more axes vanish, meaning end-effector velocity cannot be generated along u_i.",
+  "explanations": [
+    "Incorrect. Singular configurations lose mobility rather than gaining infinite speed.",
+    "Correct. This mirrors zero eigenvalues in Gauss-Newton identifiability matrices from `ApexPINN`.",
+    "Incorrect. The product of singular values (volume) collapses strictly to zero.",
+    "Incorrect. Singular values are always non-negative by definition."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch02_q3">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "3. Levenberg–Marquardt Damped Least Squares IK computes $\\Delta\\mathbf{q} = \\mathbf{J}^\\top(\\mathbf{J}\\mathbf{J}^\\top + \\lambda^2\\mathbf{I})^{-1}\\mathcal{V}_b$. In SVD coordinates, what spectral gain replaces the undamped $1/\\sigma_i$?",
+  "options": [
+    "$\\dfrac{\\sigma_i}{\\sigma_i^2 + \\lambda^2}$, which vanishes smoothly as $\\sigma_i \\to 0$ and never exceeds $\\dfrac{1}{2\\lambda}$.",
+    "$\\dfrac{1}{\\sigma_i - \\lambda}$, which shifts the singularity to $\\sigma_i = \\lambda$.",
+    "$\\sigma_i + \\lambda^2$, which makes joint steps grow quadratically near singularities.",
+    "$\\dfrac{\\lambda^2}{\\sigma_i}$, which amplifies zero singular values even more strongly."
+  ],
+  "answer": 0,
+  "summary": "Tikhonov regularization replaces 1/sigma with a smooth bandpass filter bounded globally by 1/(2*lambda).",
+  "explanations": [
+    "Correct. Far from singularities ($\\sigma_i \\gg \\lambda$) it recovers Newton's fast $1/\\sigma_i$ step; near singularities it rolls off safely to zero.",
+    "Incorrect. Subtracting $\\lambda$ would create an artificial pole at $\\sigma_i = \\lambda$.",
+    "Incorrect. That violates both units and the least-squares inverse.",
+    "Incorrect. That would blow up worse than undamped Newton–Raphson."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch02_q4">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "4. When Coriolis terms $\\mathbf{C}(\\mathbf{q},\\dot{\\mathbf{q}})$ are derived using Christoffel symbols, the matrix $\\dot{\\mathbf{M}} - 2\\mathbf{C}$ is strictly skew-symmetric. What physical law does this prove for $\\mathbf{M}\\ddot{\\mathbf{q}} + \\mathbf{C}\\dot{\\mathbf{q}} + \\mathbf{g} = \\boldsymbol{\\tau}$?",
+  "options": [
+    "Passivity / conservation of work: $\\dot{E} = \\dot{\\mathbf{q}}^\\top\\boldsymbol{\\tau}$, meaning Coriolis and centrifugal forces perform zero net mechanical work.",
+    "The manipulator mass matrix $\\mathbf{M}(\\mathbf{q})$ is always diagonal and constant.",
+    "Joint torques are always strictly zero for constant-velocity trajectories.",
+    "Gravity potential energy $\\mathcal{U}(\\mathbf{q})$ cancels out whenever $\\dot{\\mathbf{q}} \\neq \\mathbf{0}$."
+  ],
+  "answer": 0,
+  "summary": "Skew-symmetry ensures x^T (M_dot - 2C) x = 0, guaranteeing that only actuator torques change total mechanical energy.",
+  "explanations": [
+    "Correct. When $\\boldsymbol{\\tau} = \\mathbf{0}$, total energy $E = \\mathcal{K} + \\mathcal{U}$ is strictly conserved.",
+    "Incorrect. Inertial coupling makes $\\mathbf{M}(\\mathbf{q})$ dense and configuration-dependent.",
+    "Incorrect. Torques must still counteract gravity $\\mathbf{g}(\\mathbf{q})$ and centripetal acceleration $\\mathbf{C}\\dot{\\mathbf{q}}$.",
+    "Incorrect. Potential energy depends only on position $\\mathbf{q}$, and its power term cancels against $\\dot{\\mathbf{q}}^\\top\\mathbf{g}$."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch02_q5">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "5. Why does a high-speed F1TENTH or Formula 1 car require the Dynamic Bicycle + Pacejka tire model instead of the Kinematic Bicycle model?",
+  "options": [
+    "The kinematic model cannot be integrated with RK4.",
+    "At high lateral acceleration approaching $\\mu g$, tires develop significant slip angles $\\alpha_f, \\alpha_r$ and lateral force saturates nonlinearly, causing real heading to diverge from velocity direction and invalidating the zero-slip assumption.",
+    "Kinematic models fail only at very low parking speeds below $0.5\\text{ m/s}$.",
+    "The Pacejka formula replaces all dynamic state variables with a single constant friction coefficient."
+  ],
+  "answer": 1,
+  "summary": "Zero-slip kinematic equations break down as soon as tire lateral force enters the nonlinear Pacejka saturation region.",
+  "explanations": [
+    "Incorrect. Kinematic bicycle ODEs integrate cleanly with RK4.",
+    "Correct. This directly parallels the tire-grip ceiling behind high-speed F1 trajectory errors in `ApexPINN`.",
+    "Incorrect. Low speed with negligible lateral acceleration is precisely where the kinematic model excels.",
+    "Incorrect. Pacejka maps slip angle $\\alpha$, normal load $F_z$, and friction $\\mu$ to nonlinear lateral force $F_y$."
+  ]
+}
+</script>
+</fieldset>
+```

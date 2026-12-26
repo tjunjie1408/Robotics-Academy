@@ -1,0 +1,14 @@
+.venv/
+_book/
+.quarto/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+cmake-build-*/
+.DS_Store
+
+# Third-party open textbooks and upstream repos are fetched reproducibly via scripts/fetch_resources.sh
+resources/books/
+resources/repos/
+!resources/RESOURCE_INDEX.md

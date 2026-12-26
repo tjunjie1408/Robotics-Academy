@@ -1,0 +1,331 @@
+# Homework Specifications (HW1–HW4) & Cross-Stage Capstone Exam {#sec-homework-capstone}
+
+This chapter consolidates the **four automated homework specifications for P1–P4** (all `student_todo.*` files remain clean, unspoiled `TODO` skeletons) alongside a **12-question Cross-Stage Capstone Exam** covering every failure mode from Lie-group geometry and TurtleBot4 actuator delay to real-bag particle filtering, `Eigen3` zero-allocation loops, and ROS 2 `tf2` architecture.
+
+## 1. Automated Homework Overview
+
+| Homework | Stage | Target File to Edit | Stack / Dependencies | Test Command |
+| :--- | :--- | :--- | :--- | :--- |
+| **HW1** | P1 | `homework/hw1_p1_lie_kinematics/student_todo.py` | Python / NumPy | `uv run pytest homework/hw1_p1_lie_kinematics/test_hw1.py` |
+| **HW2** | P2 | `homework/hw2_p2_optimal_control/student_todo.py` | Python / NumPy | `uv run pytest homework/hw2_p2_optimal_control/test_hw2.py` |
+| **HW3** | P3 | `homework/hw3_p3_state_estimation_bag/student_todo.py` | Python / SciPy / Real ROS 2 Bag | `uv run pytest homework/hw3_p3_state_estimation_bag/test_hw3.py` |
+| **HW4** | P4 | `homework/hw4_p4_cpp_eigen_racing/include/student_todo.hpp` | Modern C++17 / `Eigen3` / `CMake` | `uv run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py` |
+
+---
+
+## HW1: Lie-Group Exp/Log Maps, PoE Forward Kinematics & Damped Least-Squares IK
+
+- **Local reading pointers**: `resources/books/MR.pdf` (Ch 3–6), `resources/books/sola_micro_lie_theory.pdf` (§2–§4), `resources/repos/ModernRobotics`.
+- **Implement 5 functions** in `homework/hw1_p1_lie_kinematics/student_todo.py`:
+  1. `so3_exp(omega)`: Rodrigues' formula with second-order Taylor fallback for $\|\boldsymbol{\omega}\| < 10^{-8}$, ensuring $\mathbf{R}^\top \mathbf{R} = \mathbf{I}$ and $\det(\mathbf{R}) = +1$.
+  2. `so3_log(R)`: Matrix logarithm handling both the small-angle branch ($\theta \approx 0$) and the **$\theta \approx \pi$ diagonal extraction branch** without division by zero.
+  3. `se3_exp(xi)`: Twist convention $\boldsymbol{\xi} = [\boldsymbol{\omega}^\top, \mathbf{v}^\top]^\top \in \mathbb{R}^6$, computing translation via the left Jacobian $\mathbf{p} = \mathbf{J}_l(\boldsymbol{\omega})\mathbf{v}$.
+  4. `poe_forward_kinematics(M, S_list, q)`: Space-frame Product of Exponentials $\mathbf{T}(\mathbf{q}) = e^{[\mathcal{S}_1]q_1}\cdots e^{[\mathcal{S}_n]q_n}\mathbf{M}$ (with `S_list` shape `(6, n)` matching `ModernRobotics.FKinSpace`).
+  5. `damped_least_squares_ik(M, S_list, T_target, q_init, damping, max_iters, tol)`: Levenberg–Marquardt update $\Delta\mathbf{q} = \mathbf{J}^\top(\mathbf{J}\mathbf{J}^\top + \lambda^2 \mathbf{I})^{-1}\mathcal{V}$, remaining bounded and convergent even near kinematic singularities.
+- **Grading criteria**: orthogonality residual $< 10^{-10}$; exact `so3_log(so3_exp(w))` round-trip at $\theta = 10^{-10}$, random angles, and $\theta = \pi$; exact match against `scipy.linalg.expm` and `modern_robotics.FKinSpace`; bounded step norms near singularities.
+
+---
+
+## HW2: RK4 Integrator, Discrete LQR, Delay Predictor & MPPI Step
+
+- **Local reading pointers**: `resources/repos/cmu_16_745_notebooks`, `resources/repos/cmu_16_745_hw/HW1_S25`–`HW3_S25`.
+- **Implement 4 functions** in `homework/hw2_p2_optimal_control/student_todo.py`:
+  1. `rk4_step(f, x, u, dt)`: Classical fourth-order Runge–Kutta step keeping 500-step undamped pendulum energy drift below $10^{-4}$.
+  2. `solve_discrete_lqr(A, B, Q, R, max_iters=500, tol=1e-9)`: Backward Discrete Algebraic Riccati Equation (DARE) iteration returning `(K, P)` with $\mathbf{u} = -\mathbf{K}\mathbf{x}$ and closed-loop spectral radius $\max|\lambda(\mathbf{A}-\mathbf{B}\mathbf{K})| < 1$.
+  3. `delay_compensated_state_predictor(f, x_meas, u_history, dt)`: Rolls a delayed measurement $\mathbf{x}(t - t_d)$ forward across queued in-flight actions `u_history` (oldest to newest) using `rk4_step` to estimate current state $\hat{\mathbf{x}}(t)$.
+  4. `mppi_control_step(rollout_cost_fn, u_nominal, noise_sigma, temperature, n_samples, rng)`: Importance-sampling update using $w_k \propto \exp(-(J_k - J_{\min})/\lambda)$ (subtracting $J_{\min}$ is mandatory to prevent underflow/`NaN`!), returning `(u_apply_0, u_nominal_updated)`.
+- **Grading criteria**: `solve_discrete_lqr` matches `scipy.linalg.solve_discrete_are`; `mppi_control_step` remains finite under a $+10^6$ constant cost offset and strictly lowers cost on a linear-quadratic benchmark.
+
+---
+
+## HW3: NEES Consistency & Real TurtleBot4 Bag Particle-Filter Core
+
+- **Local reading pointers**: `resources/books/barfoot_ser24.pdf` (Ch 2–4, Ch 8), `resources/repos/robot_localization/`.
+- **Implement 4 functions** in `homework/hw3_p3_state_estimation_bag/student_todo.py`:
+  1. `compute_nees(err, cov)`: Computes $\text{NEES} = \mathbf{e}^\top \mathbf{P}^{-1} \mathbf{e}$ using `np.linalg.solve` (never explicit `np.linalg.inv`) with strict shape validation.
+  2. `se2_motion_update_with_noise(particles, odom_prev, odom_curr, alphas, rng)`: Classic `rot1 -> trans -> rot2` odometry decomposition with proportional Gaussian noise governed by `alphas`, wrapping output yaw to $[-\pi, \pi)$.
+  3. `esdf_scan_log_likelihood(particles, ranges, angles, occ_map, sigma_hit, z_hit, z_rand, max_range)`: Filters `inf`/`NaN`/out-of-range beams from real TurtleBot4 `/scan` frames, projects valid hits into the world frame for every particle, queries `occ_map.query_esdf`, and combines hit Gaussian + uniform random outliers in log space.
+  4. `systematic_resample(weights, rng)`: $O(N)$ low-variance systematic resampling wheel returning an integer index array of length $N$.
+- **Grading criteria**: `test_hw3.py` loads the real `mac_1st_floor_final.yaml` occupancy map and a real `macfirst_floor_take_1` `/scan` frame, verifying that poses near the true corridor alignment achieve strictly higher log-likelihood than deliberately displaced hypotheses.
+
+---
+
+## HW4: Modern C++17 + `Eigen3` Zero-Allocation Racing Core
+
+- **Local reading pointers**: `resources/repos/kinematic-icp/` (PRBonn Modern C++17/`Eigen3` layout), `resources/repos/f1tenth_labs/`.
+- **Implement 3 header-only functions** in `homework/hw4_p4_cpp_eigen_racing/include/student_todo.hpp`:
+  1. `compute_min_ttc(ranges, angle_min, angle_increment, speed_mps, car_half_width)`: Evaluates instantaneous Time-To-Collision $r_i / (v \cos\theta_i)$ strictly over finite forward-corridor rays ($|r_i\sin\theta_i| \le w_{\text{half}}$, $\cos\theta_i > 0$), returning $+\infty$ if unthreatened.
+  2. `interpolate_se2_pose(p0, p1, alpha)`: `SE(2)` Lie-group geodesic interpolation $\mathbf{T}_0 \exp(\alpha \log(\mathbf{T}_0^{-1}\mathbf{T}_1))$ handling $\pm 180^\circ$ wraparound cleanly without spinning the long way around the circle.
+  3. `transform_scan_points_se2(pose, local_pts, out_world_pts)`: Writes transformed points directly into pre-allocated `Eigen::Ref<Eigen::Matrix2Xd>` buffers using `.noalias()` under **`#define EIGEN_RUNTIME_NO_MALLOC`** (`Eigen::internal::set_is_malloc_allowed(false)`), guaranteeing **zero heap allocations**.
+- **Grading criteria**: `test_hw4_runner.py` invokes `cmake` + `g++ -O2 -Wall -Wextra` to build `tests/test_hw4_main.cpp` and executes all assertions; any hidden heap allocation immediately aborts via Eigen's runtime assertion.
+
+---
+
+## 2. Cross-Stage Capstone Exam (12 Questions · P1–P4)
+
+> Attempt these 12 questions closed-book after completing Chapters 1–8. Target **$\ge 10 / 12$** before unlocking [Chapter 10: Deferred Advanced Tracks](10_frozen_vault_roadmap.qmd).
+
+```{=html}
+<fieldset class="robotics-quiz" data-quiz-id="cap_q1">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P1 · Lie Groups] Two rotation matrices $\\mathbf{R}_1, \\mathbf{R}_2 \\in SO(3)$ differ by $180^\\circ$ about the $z$-axis ($0^\\circ$ and $180^\\circ$). What happens if you naively average them in Euclidean matrix space via $\\bar{\\mathbf{R}} = \\frac{1}{2}(\\mathbf{R}_1 + \\mathbf{R}_2)$?",
+  "options": [
+    "You obtain a valid orthogonal rotation of $90^\\circ$ about the $z$-axis.",
+    "You obtain a singular rank-1 matrix with $\\det(\\bar{\\mathbf{R}}) = 0$, completely collapsing the $x$–$y$ plane.",
+    "You obtain an improper reflection matrix with $\\det(\\bar{\\mathbf{R}}) = -1$.",
+    "You match quaternion SLERP identically up to minor floating-point rounding."
+  ],
+  "answer": 1,
+  "summary": "Linear matrix averaging leaves the curved $SO(3)$ manifold: $\\frac{1}{2}(\\operatorname{diag}(1,1,1)+\\operatorname{diag}(-1,-1,1)) = \\operatorname{diag}(0,0,1)$, whose determinant collapses to $0$.",
+  "explanations": [
+    "A $90^\\circ$ rotation requires geodesic / SLERP interpolation on $SO(3)$.",
+    "Correct. The $x$ and $y$ diagonal entries cancel out, destroying invertibility and orthogonality.",
+    "The determinant becomes $0$, not $-1$.",
+    "Quaternion SLERP follows a great-circle arc on $S^3$ and preserves orthogonality everywhere."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q2">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P1 · Kinematics & Singularities] Why does undamped Newton-Raphson IK $\\Delta\\mathbf{q} = \\mathbf{J}^\\top(\\mathbf{J}\\mathbf{J}^\\top)^{-1}\\mathbf{e}$ explode near a kinematic singularity, and how does Levenberg-Marquardt damped least squares fix it?",
+  "options": [
+    "Near a singularity the smallest singular value $\\sigma_{\\min}(\\mathbf{J}) \\to 0$, sending $1/\\sigma_{\\min} \\to \\infty$; adding $\\lambda^2\\mathbf{I}$ bounds each inverse factor smoothly by $\\sigma_i / (\\sigma_i^2 + \\lambda^2)$.",
+    "Because the manipulator inertia matrix $\\mathbf{M}(\\mathbf{q})$ becomes negative definite at singularities.",
+    "Because $\\lambda^2\\mathbf{I}$ converts nonholonomic wheel constraints into holonomic constraints.",
+    "Because $\\lambda^2\\mathbf{I}$ automatically re-normalizes Euler angles to avoid gimbal lock."
+  ],
+  "answer": 0,
+  "summary": "Damped least squares adds Tikhonov regularization $\\lambda^2\\|\\Delta\\mathbf{q}\\|^2$ to the IK subproblem, bounding joint-step norms when $\\mathbf{J}\\mathbf{J}^\\top$ loses rank.",
+  "explanations": [
+    "Correct. The SVD gain turns from $1/\\sigma_i$ (unbounded) into $\\sigma_i/(\\sigma_i^2+\\lambda^2) \\le 1/(2\\lambda)$.",
+    "Kinetic-energy inertia matrices $\\mathbf{M}(\\mathbf{q})$ remain symmetric positive definite everywhere.",
+    "Damping is purely numerical regularization of the linear least-squares step.",
+    "IK error is defined via the $SE(3)$ logarithm map, not Euler angles."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q3">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P1 · Vehicle & Tire Modeling] Why must high-speed F1TENTH racing replace the kinematic bicycle model with a dynamic bicycle model plus Pacejka lateral tire forces?",
+  "options": [
+    "At low speeds tires cannot roll, so the kinematic model cannot represent steering angles.",
+    "At high lateral acceleration near the friction limit, tires develop nonzero slip angles $\\alpha$ (heading $\\neq$ velocity vector); the kinematic zero-slip assumption severely under-predicts understeer and drift.",
+    "The kinematic bicycle ODE cannot be stepped with RK4.",
+    "Pacejka eliminates all state variables so only throttle voltage is needed."
+  ],
+  "answer": 1,
+  "summary": "Kinematic models assume zero body-frame lateral velocity; Pacejka captures nonlinear lateral force saturation as a function of slip angle $\\alpha = \\operatorname{atan2}(v_y + l_f\\omega, v_x) - \\delta$.",
+  "explanations": [
+    "The opposite is true: low speed is exactly where the zero-slip kinematic model excels.",
+    "Correct. This directly mirrors your `ApexPINN` insight regarding grip limits and out-of-distribution trajectory drift.",
+    "RK4 integrates kinematic bicycle dynamics effortlessly.",
+    "Pacejka explicitly depends on normal load, friction coefficient, and tire slip angle."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q4">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P2 · Numerical Integrators] Over 1,000 steps on an undamped pendulum, why does Explicit Euler blow up in energy while Semi-Implicit Symplectic Euler keeps energy bounded?",
+  "options": [
+    "For purely imaginary eigenvalues $\\lambda = \\pm i\\omega$, Explicit Euler has amplification factor $|1 + i\\omega\\Delta t| > 1$, pumping artificial energy each step; Symplectic Euler preserves phase-space area (a modified Hamiltonian).",
+    "Symplectic Euler injects infinite numerical damping that stops the pendulum immediately.",
+    "Explicit Euler has $O(\\Delta t^4)$ local truncation error, worse than Symplectic Euler's $O(\\Delta t)$.",
+    "Only Backward Euler is bounded on the imaginary axis; Symplectic Euler also explodes."
+  ],
+  "answer": 0,
+  "summary": "Linearized oscillators lie on the imaginary axis, right outside Explicit Euler's stability disk; Symplectic Euler updates velocity first then position, preserving symplectic area.",
+  "explanations": [
+    "Correct. Structure preservation, not merely local truncation order, governs long-horizon energy stability.",
+    "Backward Euler adds artificial damping; Symplectic Euler is non-dissipative.",
+    "Explicit Euler is first-order $O(\\Delta t)$, not fourth-order.",
+    "For $\\omega\\Delta t < 2$, Symplectic Euler remains bounded indefinitely."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q5">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P2 · Delay & Phase Margin] On the real TurtleBot4 `macfirst_floor_take_1` bag, actuator response shows a dead-time lag $t_d \\approx 0.18\\text{ s}$. What does $e^{-s t_d}$ do in the frequency domain, and why does increasing proportional gain $K_p$ trigger weaving oscillation?",
+  "options": [
+    "It adds a constant $-18^\\circ$ phase shift at all frequencies while amplifying sensor quantization noise.",
+    "It preserves unit magnitude ($|e^{-j\\omega t_d}|=1$) while adding phase lag $-\\omega t_d$ proportional to frequency; raising $K_p$ pushes crossover $\\omega_c$ higher until phase margin hits $\\le 0$.",
+    "It attenuates magnitude by $e^{-\\omega t_d}$, making the robot too sluggish to turn.",
+    "Pure dead time affects only steady-state error and never destabilizes closed-loop poles."
+  ],
+  "answer": 1,
+  "summary": "A pure delay adds $-\\omega t_d$ radians of phase lag without any high-frequency gain roll-off, rapidly eroding phase margin as loop bandwidth increases.",
+  "explanations": [
+    "Phase lag grows linearly with $\\omega$; it is not constant.",
+    "Correct. That is why delayed actuators demand Smith predictors or MPC forward state prediction.",
+    "Unlike a low-pass filter, pure delay keeps gain equal to 1 at every frequency.",
+    "Delay introduces infinitely many roots via $e^{-s t_d}$ and pushes dominant poles into the right-half plane."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q6">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P2 · Collocation & MPPI] Why did soft-penalty PINN collocation (`M1` in `ApexPINN`) stall on rate recovery while Direct Collocation succeeds in robotics, and what is MPPI's key advantage over iLQR?",
+  "options": [
+    "Direct Collocation enforces discrete dynamics as hard equality constraints solved via KKT/SQP rather than competing soft weights; MPPI is derivative-free and parallelizes cleanly over non-smooth obstacle costs.",
+    "Direct Collocation replaces the physics ODE with a black-box MLP; MPPI works only on 1D linear systems.",
+    "PINN collocation and Direct Collocation are mathematically identical with different library names.",
+    "MPPI analytically inverts the Hessian to guarantee a unique global optimum without sampling."
+  ],
+  "answer": 0,
+  "summary": "Hard defect constraints decouple feasibility from objective scaling, while MPPI's path-integral sampling handles discontinuous contact/collision costs natively.",
+  "explanations": [
+    "Correct. This bridges your `ApexPINN` `S1` negative result directly to robotics trajectory optimization.",
+    "Direct Collocation enforces explicit physics defects as hard constraints; MPPI shines on nonlinear non-smooth problems.",
+    "Soft penalty balancing and constrained KKT optimization behave completely differently in conditioning.",
+    "MPPI avoids Hessians and relies on importance-weighted trajectory rollouts."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q7">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P3 · Filter Consistency] In a 3-DOF planar state estimator ($d=3$), you observe an average **NEES** of $\\overline{\\text{NEES}} = 18$. What calibration failure (analogous to `ApexPINN` interval coverage) does this indicate?",
+  "options": [
+    "The filter is **overconfident**: its covariance matrix $\\mathbf{P}$ is far too small relative to actual estimation errors.",
+    "The filter is **underconfident**: process and measurement covariances $\\mathbf{Q}, \\mathbf{R}$ are overly inflated.",
+    "The filter has achieved the Cramér-Rao lower bound.",
+    "LiDAR update frequency exceeds odometry frequency, which is harmless."
+  ],
+  "answer": 0,
+  "summary": "For a consistent Gaussian estimator in dimension $d$, $\\mathbb{E}[\\mathbf{e}^\\top\\mathbf{P}^{-1}\\mathbf{e}] = d$; $\\overline{\\text{NEES}} \\gg d$ proves severe covariance underestimation.",
+  "explanations": [
+    "Correct. Fix by increasing $\\mathbf{Q}$, auditing Jacobians, or switching to ES-EKF / UKF.",
+    "An underconfident filter produces $\\overline{\\text{NEES}} \\ll d$.",
+    "Consistency requires $\\overline{\\text{NEES}} \\approx d = 3$, not $18$.",
+    "Asynchronous sensor rates do not alter the consistency expectation of a properly modeled filter."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q8">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P3 · Banana Distribution & Multimodality] A robot undergoes large heading uncertainty along a curve (forming a banana distribution) and is later kidnapped inside a symmetric multi-door hallway. Which pairing is right?",
+  "options": [
+    "A Lie-group `SE(2)` Gaussian captures the curved banana distribution via $\\exp$, while a Particle Filter (MCL) maintains multimodal hypotheses through hallway symmetry.",
+    "A Particle Filter is strictly unimodal; only linear KF handles multiple hallway candidates.",
+    "Running more EKF Gauss-Newton iterations splits a Gaussian into two disconnected modes.",
+    "Wrapping angles into $[0, 2\\pi)$ bends a Cartesian covariance ellipse into a banana."
+  ],
+  "answer": 0,
+  "summary": "Unimodal Gaussians cannot represent separated hypotheses, and Cartesian covariance ellipses stay straight; `SE(2)` exponential coordinates curve them, while particles represent arbitrary multimodality.",
+  "explanations": [
+    "Correct. That is why practical stacks combine global MCL/relocalization with local ES-EKF or factor-graph tracking.",
+    "Particle filters exist precisely for non-parametric multimodal posteriors.",
+    "A Gaussian density is strictly unimodal and log-concave regardless of iterations.",
+    "Angle wrapping changes the boundary cut, not the straight principal axes of a Cartesian ellipse."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q9">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P3 · ICP & Factor Graphs] Why is the Gauss-Newton information matrix $\\mathbf{H} = \\mathbf{J}^\\top\\boldsymbol{\\Sigma}^{-1}\\mathbf{J}$ sparse in Pose-Graph SLAM, and why must SVD-based ICP inspect $\\det(\\mathbf{U}\\mathbf{V}^\\top)$?",
+  "options": [
+    "Each factor links only two poses so almost all off-diagonal blocks of $\\mathbf{H}$ are zero; SVD can return an improper reflection ($\\det = -1$) unless the last column sign is flipped.",
+    "Every pose connects only to the map origin; checking $\\det$ prevents division by zero.",
+    "Filtering preserves sparsity while smoothing fills $\\mathbf{H}$ densely; SVD guarantees $\\det = +1$ automatically.",
+    "$\\mathbf{H}$ is strictly diagonal; $\\det$ projects 3D clouds into 2D."
+  ],
+  "answer": 0,
+  "summary": "Pairwise odometry and loop-closure factors induce graph sparsity amenable to fast sparse Cholesky; Umeyama/Kabsch SVD enforces $SO(d)$ by guarding against $\\det = -1$.",
+  "explanations": [
+    "Correct. This sparsity is the computational backbone of GTSAM and Ceres Solver.",
+    "Connecting only to the origin cannot encode relative odometry or loop closures.",
+    "The reverse is true: EKF marginalization produces dense covariance matrices, and raw SVD can reflect.",
+    "Consecutive and loop-closure edges populate nonzero off-diagonal blocks."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q10">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P4 · Modern C++17 & Eigen3] Inside a 500 Hz control loop, which `Eigen3` line is a silent dangling-reference bug?",
+  "options": [
+    "`Eigen::Matrix3d C = A * B;`",
+    "`auto C = A * B + D;` (where `A, B, D` are locals/temporaries mutated or destroyed before `C` is read)",
+    "`C.noalias() = A * B;` (where `C` is preallocated and does not alias `A` or `B`)",
+    "`Eigen::Map<const Eigen::VectorXd> v(ptr, n);` (while `ptr` outlives `v`)"
+  ],
+  "answer": 1,
+  "summary": "`Eigen` builds lazy expression templates: `auto` stores references to operands instead of evaluating the matrix product into owning storage.",
+  "explanations": [
+    "Naming the concrete type `Eigen::Matrix3d` forces immediate evaluation safely.",
+    "Correct. Always declare the owning matrix type explicitly or call `.eval()` when you need an evaluated copy.",
+    "`.noalias()` safely skips the temporary allocation when destination and sources do not overlap.",
+    "`Eigen::Map` is the idiomatic zero-copy view when lifetime bounds are honored."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q11">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P4 · ROS 2 DDS QoS] `ros2 topic hz /scan` confirms LiDAR messages arrive at 10 Hz, yet your C++ `rclcpp` subscriber callback never fires. What is the most likely ROS 2 root cause?",
+  "options": [
+    "The subscriber uses default `RELIABLE` QoS while the publisher/bag uses `BEST_EFFORT` (`SensorDataQoS`), causing DDS to silently refuse matching.",
+    "`sensor_msgs::msg::LaserScan` is only supported in Python `rclpy`.",
+    "The Linux kernel drops `LaserScan` UDP packets by default.",
+    "`use_sim_time` must always be `true` for real-robot bags."
+  ],
+  "answer": 0,
+  "summary": "Under DDS QoS rules, a **`BEST_EFFORT` publisher cannot match a `RELIABLE` subscriber**. Real sensor bags such as TurtleBot4 `take_1` record `/scan` with `SensorDataQoS` (`BEST_EFFORT`).",
+  "explanations": [
+    "Correct. Matching `rclcpp::SensorDataQoS()` immediately restores callback delivery.",
+    "`rclcpp` is ROS 2's first-class native C++ client library supporting all message types.",
+    "There is no kernel filter on ROS 2 message types.",
+    "`use_sim_time` depends on whether a `/clock` topic is published (Gazebo vs. real bag)."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="cap_q12">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "[P4 · REP-105 `tf2` Tree] Why does ROS 2 maintain `map -> odom -> base_link` instead of letting the localizer publish `map -> base_link` directly?",
+  "options": [
+    "To preserve a smooth, jump-free local `odom -> base_link` frame for high-rate control/deskewing while absorbing discrete global localization corrections into `map -> odom`, keeping a single parent per frame.",
+    "Because `tf2` forbids trees shallower than three nodes.",
+    "Because hardware encoders natively output coordinates in the `map` frame.",
+    "To double the localization error intentionally for stress testing."
+  ],
+  "answer": 0,
+  "summary": "Having two nodes publish to `base_link` violates the single-parent tree invariant; splitting `map -> odom` decouples discrete global corrections from continuous local motion.",
+  "explanations": [
+    "Correct. That is precisely why `pf.py` computes `fix_map_to_odom_transform` instead of overwriting `odom -> base_link`.",
+    "`tf2` supports trees of any depth.",
+    "Encoders and IMUs measure relative motion only and cannot observe the global `map` frame.",
+    "The split eliminates controller jerk rather than magnifying error."
+  ]
+}
+</script>
+</fieldset>

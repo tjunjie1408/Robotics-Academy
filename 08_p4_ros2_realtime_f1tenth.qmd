@@ -1,0 +1,956 @@
+# ROS 2 Real-Time Systems, tf2 Dual-Frame Trees & F1TENTH Racing {#sec-p4-ros2-f1tenth}
+
+In Chapter 7 we eliminated Python overhead, memory-aliasing bugs, and hidden `malloc` spikes to build deterministic C++17 / `Eigen3` numerical kernels. Yet a fast standalone kernel is only half of a robot: on real hardware, **LiDAR scans arrive at 10–40 Hz, wheel odometry ticks at 50–100 Hz, IMUs stream at 200–500 Hz, global localization emits discrete corrections whenever loop closures converge, and steering actuators lag behind every command by tens to hundreds of milliseconds**.
+
+This chapter puts our zero-allocation C++17 kernels inside a **production ROS 2 (`rclcpp`) real-time architecture**, proves mathematically why the REP-105 dual-frame tree (`map → odom → base_link`) prevents controller jerks, and runs a full closed-loop **F1TENTH dynamic-bicycle + Pacejka tire simulation** around the **real downscaled Red Bull Ring (`Spielberg`) Formula 1 circuit** under realistic `0.12 s` steering lag.
+
+::: {.bridge-note}
+**Bridging from `RustForge-RL` and `ApexPINN` to ROS 2 Real-Time Engineering:**
+
+- **Ownership transfer over channels**: In `RustForge-RL`, handing a large rollout batch from a producer thread to a consumer via `tx.send(batch)` moves ownership without copying a byte. In ROS 2 `rclcpp`, intra-process publishing with **`std::unique_ptr<MessageT>`** performs the exact same zero-copy pointer handoff—and immediately invalidates the publisher's handle!
+- **Physical limits & actuator lag**: In `ApexPINN`, you modeled tire grip saturation and extrapolation failure beyond the friction circle. On the F1TENTH Spielberg circuit below, combining **Pacejka nonlinear tires** with a **`0.12 s` steering delay** turns an innocent naive Pure Pursuit controller into a violent spinout—while forward-predicting state across the pending command queue restores razor-sharp lap times.
+:::
+
+---
+
+## 1. ROS 2 Real-Time Systems Architecture (`rclcpp`) {#sec-ros2-realtime}
+
+Production ROS 2 stacks separate **slow asynchronous perception/planning** from **hard-deadline control and safety actuation** using four orthogonal mechanisms: lifecycle state machines, DDS QoS contracts, zero-copy intra-process ownership transfer, and callback-group isolation.
+
+### 1.1 Managed Lifecycle Nodes & Hardware Watchdogs
+
+Plain `rclcpp::Node` executables start firing timers and publishing actuators the instant `main()` constructs them—dangerous if cameras, maps, or motor controllers are not ready. Safety-critical Nav2 and `ros2_control` nodes instead inherit **`rclcpp_lifecycle::LifecycleNode`**, exposing deterministic transitions:
+
+1. `Unconfigured` → `on_configure()` → `Inactive` (allocate Eigen buffers, load static maps, open serial/CAN handles—**zero actuator output**).
+2. `Inactive` → `on_activate()` → `Active` (enable command publishers and real-time control timers).
+3. `Active` → `on_deactivate()` / `on_error()` → `Inactive` / `ErrorProcessing` (immediately publish zero velocity / neutral brake and disarm actuators).
+
+On top of lifecycle control, **every real robot actuator interface runs a hardware watchdog**: if no fresh velocity/steering command arrives within a strict timeout (typically **200 ms** on ground rovers and F1TENTH VESCs), the microcontroller firmware overrides software and commands zero throttle / emergency braking. Software *cannot* freeze a moving car by crashing.
+
+### 1.2 DDS QoS Policies & The Silent Mismatch Matrix
+
+Unlike ROS 1's single TCP stream, ROS 2 communicates over **DDS** (Data Distribution Service) configured with Quality-of-Service (**QoS**) profiles. The #1 debugging trap for ROS 2 newcomers is a **silent Requested-vs-Offered (RxO) mismatch**: no exception, no crash, **zero callbacks ever delivered**!
+
+Below are the **real QoS profiles recorded directly from our local TurtleBot4 rosbag** (`resources/repos/robot_localization/bags/macfirst_floor_take_1/metadata.yaml`, where `reliability: 1 = RELIABLE`, `2 = BEST_EFFORT`; `durability: 1 = TRANSIENT_LOCAL`, `2 = VOLATILE`):
+
+| Real Topic | Message Type | Message Count | Recorded `reliability` | Recorded `durability` | Why This QoS Choice? |
+| :--- | :--- | ---: | :--- | :--- | :--- |
+| `/odom` | `nav_msgs/msg/Odometry` | 1,849 | `BEST_EFFORT` (`2`) | `VOLATILE` (`2`) | High-rate sensor stream; never stall waiting for TCP-style retransmits of stale poses |
+| `/scan` | `sensor_msgs/msg/LaserScan` | 716 | `RELIABLE` (`1`) | `VOLATILE` (`2`) | Recorded bag publisher guarantees delivery; note many LiDAR drivers default to `BEST_EFFORT`! |
+| `/tf` | `tf2_msgs/msg/TFMessage` | 1,856 | `RELIABLE` (`1`) | `VOLATILE` (`2`) | Continuous transform stream needed reliably for interpolation |
+| `/tf_static` | `tf2_msgs/msg/TFMessage` | 2 | `RELIABLE` (`1`) | `TRANSIENT_LOCAL` (`1`) | Latched once at startup so late-joining nodes still receive sensor extrinsics |
+| `/robot_description` | `std_msgs/msg/String` | 1 | `RELIABLE` (`1`) | `TRANSIENT_LOCAL` (`1`) | Published once (URDF XML); late subscribers must fetch cached copy |
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | 599 | `RELIABLE` (`1`) | `VOLATILE` (`2`) | Control commands; never latch old commands (`VOLATILE`) to prevent surprise lunges! |
+
+**Critical lesson from `/odom`**: If you write a C++ subscriber using `rclcpp::QoS(10)` (which defaults to `RELIABLE`), it will **silently receive 0 messages** from a TurtleBot4 publishing `/odom` as `BEST_EFFORT`! Always subscribe to high-rate sensor streams with `rclcpp::SensorDataQoS()` (best-effort, volatile, small queue depth) or inspect `ros2 topic info -v <topic>` first.
+
+### 1.3 Zero-Copy Intra-Process Communication (`std::unique_ptr` Move Semantics)
+
+When a camera driver, perception node, and planner run inside the **same OS process** (Composable Nodes via `rclcpp_components`), serializing a 6 MB point cloud through CDR + DDS loopback wastes milliseconds and burns cache bandwidth. Enabling `use_intra_process_comms(true)` and publishing a **`std::unique_ptr<Msg>`** transfers raw pointer ownership in nanoseconds:
+
+```cpp
+// Enable zero-copy ownership transfer inside a single composable process
+auto pub = this->create_publisher<sensor_msgs::msg::PointCloud2>(
+    "/points", rclcpp::SensorDataQoS());
+
+void on_lidar_ready(std::unique_ptr<sensor_msgs::msg::PointCloud2> cloud) {
+  // Move ownership into ROS 2 intra-process ring buffer (exact analog of Rust `move`!)
+  pub->publish(std::move(cloud));
+  // DO NOT touch `cloud` here — like a moved-from Box<T>, it is now nullptr!
+}
+```
+
+Just remember Chapter 7's warning: unlike `rustc`, GCC **will not stop you** from dereferencing `cloud->header` on the line after `std::move(cloud)`! If *multiple* intra-process subscribers exist, ROS 2 safely copies for the first $N-1$ subscribers and moves into the final one (or passes a shared `const std::shared_ptr<const Msg>` when all subscribers declare immutable access).
+
+### 1.4 Executors, `CallbackGroup`s, and `ros2_control` Real-Time Separation
+
+By default, `rclcpp::spin(node)` runs a **`SingleThreadedExecutor`**: every timer, subscription, and service callback executes serially on one OS thread. Consider what happens if an expensive 120 ms global planner callback shares that executor with a 50 Hz (20 ms) emergency braking `/scan` callback: **the safety brake callback starves for 100 ms**, sending a 6 m/s F1TENTH car 60 cm further straight into a barrier!
+
+Use explicit **`CallbackGroup`s** combined with a **`MultiThreadedExecutor`**:
+
+| `CallbackGroupType` | Concurrent Execution? | Correct Robotics Usage |
+| :--- | :--- | :--- |
+| `MutuallyExclusive` (default) | At most **one** callback in this group runs at a time | Put fast safety `/scan` + `odom` callbacks in Group A (no lock needed inside Group A); put slow path planning in Group B! |
+| `Reentrant` | Multiple callbacks in the same group may run simultaneously across threads | Useful for long-running async action servers, but **every shared member variable requires explicit mutex/atomic protection** |
+
+And for **500–1,000 Hz actuator loops**, do not place hardware PID loops inside normal DDS subscriber callbacks at all. **`ros2_control`** isolates a dedicated **real-time thread** (`SCHED_FIFO`, `mlockall`, zero heap allocations, preallocated `loaned_state_interfaces` / `loaned_command_interfaces` pointers) reading encoders, running `Controller::update()`, and writing motor currents strictly on schedule—while non-real-time DDS planners communicate exclusively across lock-free `realtime_tools::RealtimeBuffer<T>` double buffers.
+
+---
+
+## 2. `tf2` Dual-Frame Tree Architecture (REP-105) {#sec-tf2-rep105}
+
+Every autonomous mobile robot obeys **REP-105**: a strict tree (no cycles, single parent per child frame!) structured as:
+
+$$
+\texttt{map} \xrightarrow{\;\mathbf{T}_{\text{map}\leftarrow\text{odom}}\;(\text{discrete corrections})\;} \texttt{odom} \xrightarrow{\;\mathbf{T}_{\text{odom}\leftarrow\text{base}}\;(\text{smooth, drifting})\;} \texttt{base\_link} \xrightarrow{\;\text{/tf\_static}\;} \texttt{laser\_frame}
+$$
+
+Why add the seemingly redundant intermediate frame `odom` instead of publishing `map → base_link` directly?
+
+<details class="derivation-details">
+<summary>Click to expand: Mathematical proof of how REP-105 keeps local feedback smooth across SLAM loop closures</summary>
+<div class="derivation-body">
+Wheel encoders and IMUs integrate relative velocity cleanly at 100 Hz, yielding a **$C^0$-continuous** trajectory $\mathbf{T}_{\text{odom}\leftarrow\text{base}}(t)$ that drifts slowly over tens of meters.
+
+Meanwhile, a global localizer (AMCL particle filter or SLAM pose-graph loop closure) periodically produces a globally accurate estimate $\hat{\mathbf{T}}_{\text{map}\leftarrow\text{base}}(t_k)$ that can **jump abruptly** by 0.25–0.80 m when correcting accumulated drift.
+
+Rather than overwriting $\mathbf{T}_{\text{odom}\leftarrow\text{base}}$ directly, the localizer publishes **only the correction residual** on the parent edge:
+
+$$
+\mathbf{T}_{\text{map}\leftarrow\text{odom}}(t_k) = \hat{\mathbf{T}}_{\text{map}\leftarrow\text{base}}(t_k) \cdot \left(\mathbf{T}_{\text{odom}\leftarrow\text{base}}(t_k)\right)^{-1}
+$$
+
+Therefore:
+1. Composing the chain recovers the exact global pose whenever planners need global map coordinates:
+   $$\mathbf{T}_{\text{map}\leftarrow\text{odom}} \cdot \mathbf{T}_{\text{odom}\leftarrow\text{base}} = \hat{\mathbf{T}}_{\text{map}\leftarrow\text{base}}.$$
+2. Local trajectory trackers and obstacle-avoidance controllers operate strictly inside the **`odom` frame**, seeing **zero instantaneous position jumps**—avoiding destructive steering impulses and wheel-slip spikes when a loop closure fires!
+</div>
+</details>
+
+### 2.1 Asynchronous Ring-Buffer Timestamp Interpolation on $SE(2)$
+
+Because `/scan` (10–40 Hz), `/odom` (50 Hz), and `/tf` arrive asynchronously, querying `tf2_ros::Buffer::lookupTransform("map", "laser_frame", scan.header.stamp)` **does not grab the latest transform**. Instead, `tf2` stores a short ring buffer (default 10 s) of timestamped transforms and interpolates between the two bracketing stamps $t_0 \le t_s \le t_1$ using $\alpha = (t_s - t_0) / (t_1 - t_0)$:
+
+- **In `SE(2)` (HW4!)**: never linearly average heading angles! Going from $+179^\circ$ to $-179^\circ$ linearly at $\alpha = 0.5$ outputs **$0^\circ$ (pointing backward!)**. Always interpolate via shortest-arc geodesic $\mathbf{T}(\alpha) = \mathbf{T}_0 \exp\big(\alpha \log(\mathbf{T}_0^{-1}\mathbf{T}_1)\big)$ (or wrapped angle delta $\operatorname{atan2}(\sin\Delta\theta, \cos\Delta\theta)$).
+- **In `SE(3)`**: `tf2` linearly interpolates translation and performs **SLERP** (Spherical Linear Interpolation) on unit quaternions, always flipping $\mathbf{q}_1 \leftarrow -\mathbf{q}_1$ if $\mathbf{q}_0 \cdot \mathbf{q}_1 < 0$ so interpolation takes the shortest arc on $S^3$.
+
+```{python}
+#| label: fig-tf2-and-qos
+#| fig-cap: "Figure 8.1: Left — REP-105 dual-frame continuity: discrete SLAM loop closures step the map->odom edge while odom->base_link remains perfectly smooth for local feedback control (preventing velocity command spikes seen with naive map->base_link). Right — DDS Requested-vs-Offered (RxO) QoS compatibility matrix annotated with real TurtleBot4 macfirst_floor_take_1/metadata.yaml topics."
+#| fig-width: 11.4
+#| fig-height: 4.8
+
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=9.8)
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.4, 4.8), gridspec_kw={"width_ratios": [1.18, 1.05]})
+
+# --- Panel 1: REP-105 tf2 dual-frame continuity ---
+t = np.linspace(0, 20, 400)
+# True vehicle moves forward smoothly at 1.0 m/s
+x_true = 1.0 * t
+# Wheel odometry drifts smoothly (+0.035 m/s bias)
+x_odom = x_true + 0.035 * t
+# Global SLAM corrects drift abruptly at t = 6s, 12s, 18s
+slam_jumps = np.zeros_like(t)
+for tk in (6.0, 12.0, 18.0):
+    slam_jumps[t >= tk] = -0.035 * tk
+x_map_base = x_odom + slam_jumps  # accurate globally, discontinuous!
+# Instantaneous velocity estimate (finite difference)
+dt = t[1] - t[0]
+v_odom = np.gradient(x_odom, dt)
+v_naive = np.gradient(x_map_base, dt)
+
+ax1.plot(t, x_odom - x_true, color=PALETTE["teal"], lw=2.2, label="odom→base_link drift (smooth, C0)")
+ax1.step(t, slam_jumps, where="post", color=PALETTE["orange"], lw=2.2, linestyle="--", label="map→odom correction (discrete steps)")
+ax1.plot(t, x_map_base - x_true, color=PALETTE["blue"], lw=2.0, alpha=0.88, label="Composed map→base_link error")
+ax1.axhline(0.0, color=PALETTE["gray"], lw=1.0, linestyle=":")
+ax1.set_xlabel("Time (s)")
+ax1.set_ylabel("Position error vs ground truth (m)")
+ax1.set_title("REP-105 Frame Decoupling: Smooth Local Control")
+ax1.legend(fontsize=7.9, loc="lower left")
+
+# Inset showing controller derivative spike at t = 12s
+ins = ax1.inset_axes([0.13, 0.56, 0.36, 0.36])
+mask = (t >= 11.4) & (t <= 12.6)
+ins.plot(t[mask], v_naive[mask], color=PALETTE["red"], lw=1.8, label="Naive map→base")
+ins.plot(t[mask], v_odom[mask], color=PALETTE["teal"], lw=1.8, label="odom frame")
+ins.set_title("d(x)/dt at t=12 s loop closure", fontsize=7.6)
+ins.set_ylabel("m/s", fontsize=7.2)
+ins.tick_params(labelsize=6.8)
+ins.legend(fontsize=6.3, loc="lower left")
+ins.grid(True, alpha=0.4)
+
+# --- Panel 2: DDS RxO QoS Compatibility Matrix ---
+profiles = ["RELIABLE\nTRANSIENT_LOCAL", "RELIABLE\nVOLATILE", "BEST_EFFORT\nTRANSIENT_LOCAL", "BEST_EFFORT\nVOLATILE"]
+# Matrix rows = Publisher (Offered), cols = Subscriber (Requested)
+# 2 = Compatible (+ history), 1 = Compatible (no late history), 0 = INCOMPATIBLE (silent drop!)
+mat = np.array([
+    [2, 1, 2, 1],  # Pub: REL + TL  (/tf_static, /robot_description)
+    [0, 2, 0, 2],  # Pub: REL + VOL (/scan, /tf, /cmd_vel)
+    [0, 0, 2, 1],  # Pub: BE  + TL  (rare)
+    [0, 0, 0, 2],  # Pub: BE  + VOL (/odom on TurtleBot4!)
+])
+cmap = mcolors.ListedColormap(["#fee2e2", "#fef3c7", "#dcfce7"])
+norm = mcolors.BoundaryNorm([-0.5, 0.5, 1.5, 2.5], cmap.N)
+ax2.imshow(mat, cmap=cmap, norm=norm, aspect="auto")
+
+cell_text = {
+    0: "DROP\n(Silent!)",
+    1: "OK*\n(No Latch)",
+    2: "OK\n(Full)",
+}
+cell_color = {0: "#b91c1c", 1: "#92400e", 2: "#166534"}
+for r in range(4):
+    for c in range(4):
+        v = mat[r, c]
+        ax2.text(c, r, cell_text[v], ha="center", va="center", fontsize=8.0, fontweight="bold", color=cell_color[v])
+
+row_labels = [
+    "REL + TRANSIENT\n(/tf_static, URDF)",
+    "REL + VOLATILE\n(/scan, /tf, /cmd_vel)",
+    "BE + TRANSIENT\n(rare)",
+    "BE + VOLATILE\n(/odom TB4!)",
+]
+col_labels = ["REL +\nTRANS.", "REL +\nVOL.", "BE +\nTRANS.", "BE +\nVOL."]
+ax2.set_yticks(range(4))
+ax2.set_yticklabels(row_labels, fontsize=7.6)
+ax2.set_xticks(range(4))
+ax2.set_xticklabels(col_labels, fontsize=7.8)
+ax2.set_xlabel("Subscriber (Requested QoS)")
+ax2.set_ylabel("Publisher (Offered QoS)")
+ax2.set_title("DDS QoS Compatibility Matrix (TB4 Real Topics)")
+ax2.set_xticks(np.arange(-0.5, 4, 1), minor=True)
+ax2.set_yticks(np.arange(-0.5, 4, 1), minor=True)
+ax2.grid(which="minor", color="#94a3b8", linestyle="-", linewidth=1.2)
+ax2.grid(which="major", visible=False)
+ax2.tick_params(which="minor", bottom=False, left=False)
+
+fig.tight_layout()
+plt.show()
+```
+
+---
+
+## 3. F1TENTH Autonomous Racing Full-Stack {#sec-f1tenth-stack}
+
+Before diving into dynamics, notice a telling historical artifact inside our local F1TENTH lab templates: `resources/repos/f1tenth_labs/lab2/code/src/safety_node.cpp` and `lab6/code/src/pure_pursuit.cpp` are **ROS 1** skeletons (`ros::NodeHandle`, `ConstPtr`—and `pure_pursuit.cpp` line 12 even contains an upstream copy-paste constructor typo `Safety()` inside `class PurePursuit`!). When porting those labs to modern ROS 2 F1TENTH stacks, you replace `ros::NodeHandle` with `rclcpp::Node` (or `LifecycleNode`), `ConstPtr` with `UniquePtr` / `ConstSharedPtr`, explicit `SensorDataQoS()`, and `CallbackGroup` isolation between `/scan` safety braking and planning.
+
+### 3.1 Time-To-Collision (TTC) Emergency Braking Geometry
+
+Automatic emergency braking (`safety_node`, and Problem 1 of **HW4**!) projects forward speed $v_x$ onto every LiDAR beam $\theta_i = \theta_{\min} + i\Delta\theta$ inside the vehicle's swept corridor:
+
+$$
+v_{\text{close}, i} = v_x \cos\theta_i, \qquad \text{TTC}_i = \frac{r_i}{\max(v_{\text{close}, i},\; \epsilon)}
+$$
+
+Only beams satisfying **all three guards** may trigger braking:
+1. Valid finite range $r_i > 0$ (discard `NaN`, `inf`, and zero returns).
+2. Forward hemisphere $\cos\theta_i > 0$ (receding rear obstacles cannot cause a forward crash when $v_x > 0$).
+3. Lateral corridor hit $|r_i \sin\theta_i| \le w_{\text{half}}$ (side walls of a narrow chicane should **not** trigger false phantom brakes!).
+
+If $\min_i \text{TTC}_i < \tau_{\text{brake}}$ (typically $0.40\text{–}0.55\text{ s}$ depending on braking deceleration $a_{\max}$ and actuator lag $t_d$), the safety node latches full brake and overrides the racing controller!
+
+### 3.2 Real Closed-Loop Simulation: Red Bull Ring `Spielberg` F1 Circuit
+
+Now let's load the **actual downscaled Formula 1 Spielberg track** shipped inside `resources/repos/f1tenth_racetracks/Spielberg/` (`Spielberg_raceline.csv` — 1,692 waypoints, **338.13 m** lap length, target speeds **4.51–8.00 m/s**, peak curvature $|\kappa| = 0.448\text{ rad/m}$; `Spielberg_centerline.csv` — real **2.2 m** total track width).
+
+We propagate a **1:10 F1TENTH dynamic bicycle model** ($m = 3.74\text{ kg}$, $I_z = 0.04712\text{ kg}\cdot\text{m}^2$, $l_f = 0.15875\text{ m}$, $l_r = 0.17145\text{ m}$, $\mu = 1.049$) with **nonlinear Pacejka lateral tire forces**:
+
+$$
+F_{y,k} = \mu F_{z,k} \sin\!\big(C \arctan(B \alpha_k)\big), \quad \alpha_f = \delta - \arctan\!\frac{v_y + l_f r}{v_x}, \quad \alpha_r = -\arctan\!\frac{v_y - l_r r}{v_x}
+$$
+
+and inject a realistic **`0.12 s` pure steering actuator delay** (24 integration substeps at $\Delta t = 5\text{ ms}$, control loop at **50 Hz**) to pit three controllers head-to-head:
+
+1. **Aggressive Pure Pursuit (`L_d = 1.05 m`, no delay compensation)**: high tracking gain meets $0.12\text{ s}$ phase lag → classic oscillatory divergence & spinout!
+2. **Conservative Pure Pursuit (`L_d = 1.85 m`, no delay compensation)**: widens phase margin enough to finish the lap, yet cuts corners and runs slower with higher cross-track error (`CTE`).
+3. **Delay-Aware Preview + Curvature Feedforward Controller**: rolls the dynamic bicycle state forward by $t_d = 0.12\text{ s}$ through the pending steering command queue (identical principle to `HW2`'s delay predictor!), blends geometric lookahead with track curvature feedforward $\kappa_{\text{ref}}$, damps body slip angle $\beta = \operatorname{atan2}(v_y, v_x)$, and respects the friction-circle cornering speed bound $v \le \sqrt{0.9\,\mu g / |\kappa_{\text{ahead}}|}$!
+
+```{python}
+#| label: fig-spielberg-racing
+#| fig-cap: "Figure 8.2: Full closed-loop dynamic-bicycle + Pacejka simulation on the real downscaled F1 Spielberg circuit (338.13 m, 2.2 m track width) under 0.12 s steering lag. (a) Delay-aware trajectory colored by speed with aggressive Pure Pursuit spinout marked; (b) cross-track error vs arc length; (c) body slip angle; (d) corridor-filtered TTC emergency braking response against a sudden on-track obstacle."
+#| fig-width: 11.6
+#| fig-height: 8.6
+
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.collections import LineCollection
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=9.5)
+
+cl = np.loadtxt(
+    "resources/repos/f1tenth_racetracks/Spielberg/Spielberg_centerline.csv",
+    delimiter=",",
+    comments="#",
+)
+rl = np.loadtxt(
+    "resources/repos/f1tenth_racetracks/Spielberg/Spielberg_raceline.csv",
+    delimiter=";",
+    comments="#",
+)
+s_ref, x_ref, y_ref, psi_ref, kappa_ref, v_ref, ax_ref = rl.T
+track_len = s_ref[-1] + np.hypot(x_ref[0] - x_ref[-1], y_ref[0] - y_ref[-1])
+
+# Compute real track boundary edges from centerline widths
+cl_x, cl_y, w_r, w_l = cl.T
+cl_dx = np.roll(cl_x, -1) - np.roll(cl_x, 1)
+cl_dy = np.roll(cl_y, -1) - np.roll(cl_y, 1)
+cl_norm = np.hypot(cl_dx, cl_dy)
+nx_cl, ny_cl = -cl_dy / cl_norm, cl_dx / cl_norm
+left_bx, left_by = cl_x + nx_cl * w_l, cl_y + ny_cl * w_l
+right_bx, right_by = cl_x - nx_cl * w_r, cl_y - ny_cl * w_r
+
+def wrap(a):
+    return np.arctan2(np.sin(a), np.cos(a))
+
+# F1TENTH 1:10 dynamic bicycle + Pacejka tire parameters
+m, Iz = 3.74, 0.04712
+lf, lr = 0.15875, 0.17145
+L = lf + lr
+g, mu = 9.81, 1.0489
+B_tire, C_tire = 6.5, 1.4
+Fz_f, Fz_r = m * g * lr / L, m * g * lf / L
+
+def pacejka(alpha, Fz):
+    return mu * Fz * np.sin(C_tire * np.arctan(B_tire * alpha))
+
+def dyn_step(state, delta_actual, a_long, dt=0.005):
+    x, y, yaw, vx, vy, r = state
+    vx_eff = max(vx, 0.8)
+    alpha_f = delta_actual - np.arctan2(vy + lf * r, vx_eff)
+    alpha_r = -np.arctan2(vy - lr * r, vx_eff)
+    Fy_f = pacejka(alpha_f, Fz_f)
+    Fy_r = pacejka(alpha_r, Fz_r)
+    dx = vx * np.cos(yaw) - vy * np.sin(yaw)
+    dy = vx * np.sin(yaw) + vy * np.cos(yaw)
+    dvx = a_long - (Fy_f * np.sin(delta_actual)) / m + r * vy
+    dvy = (Fy_f * np.cos(delta_actual) + Fy_r) / m - r * vx
+    dr = (lf * Fy_f * np.cos(delta_actual) - lr * Fy_r) / Iz
+    return np.array([
+        x + dt * dx,
+        y + dt * dy,
+        wrap(yaw + dt * r),
+        np.clip(vx + dt * dvx, 0.5, 9.5),
+        np.clip(vy + dt * dvy, -4.0, 4.0),
+        np.clip(r + dt * dr, -6.0, 6.0),
+    ])
+
+def nearest_idx(x, y, last_i):
+    N = len(x_ref)
+    window = np.arange(last_i - 30, last_i + 120) % N
+    dists = (x_ref[window] - x) ** 2 + (y_ref[window] - y) ** 2
+    return int(window[np.argmin(dists)])
+
+def run_lap(mode, ld_fixed=1.05, t_delay=0.12, max_steps=14000):
+    dt = 0.005
+    ctrl_every = 4  # 50 Hz control loop
+    delay_steps = int(round(t_delay / dt))
+    delta_queue = [0.0] * max(delay_steps, 1)
+    state = np.array([x_ref[0], y_ref[0], psi_ref[0], 4.5, 0.0, 0.0])
+    idx = 0
+    total_progress = 0
+    hist = []
+    delta_cmd = 0.0
+    v_cmd = v_ref[0]
+
+    for step in range(max_steps):
+        if step % ctrl_every == 0:
+            new_idx = nearest_idx(state[0], state[1], idx)
+            d_idx = (new_idx - idx) % len(x_ref)
+            if d_idx < len(x_ref) // 2:
+                total_progress += d_idx
+            idx = new_idx
+            if total_progress >= len(x_ref) - 2:
+                break
+
+            if mode == "pure_pursuit":
+                target_s = (s_ref[idx] + ld_fixed) % track_len
+                t_idx = int(np.searchsorted(s_ref, target_s) % len(x_ref))
+                dx, dy = x_ref[t_idx] - state[0], y_ref[t_idx] - state[1]
+                cy, sy = np.cos(state[2]), np.sin(state[2])
+                y_loc = -sy * dx + cy * dy
+                x_loc = cy * dx + sy * dy
+                actual_Ld = max(np.hypot(x_loc, y_loc), 0.3)
+                kappa = 2.0 * y_loc / (actual_Ld ** 2)
+                delta_cmd = float(np.clip(np.arctan(L * kappa), -0.4189, 0.4189))
+                v_cmd = v_ref[t_idx] * 0.90
+            else:
+                # Delay-aware state rollout across pending steering queue
+                pred = state.copy()
+                for ds in range(0, delay_steps, 2):
+                    pred = dyn_step(pred, delta_queue[min(ds, len(delta_queue) - 1)], 0.0, dt=dt * 2)
+                p_idx = nearest_idx(pred[0], pred[1], idx)
+                Ld = float(np.clip(0.95 + 0.14 * pred[3], 1.1, 2.3))
+                target_s = (s_ref[p_idx] + Ld) % track_len
+                t_idx = int(np.searchsorted(s_ref, target_s) % len(x_ref))
+                dx, dy = x_ref[t_idx] - pred[0], y_ref[t_idx] - pred[1]
+                cy, sy = np.cos(pred[2]), np.sin(pred[2])
+                y_loc = -sy * dx + cy * dy
+                x_loc = cy * dx + sy * dy
+                actual_Ld = max(np.hypot(x_loc, y_loc), 0.4)
+                kappa_pp = 2.0 * y_loc / (actual_Ld ** 2)
+                kappa_ff = kappa_ref[p_idx]
+                slip = np.arctan2(pred[4], max(pred[3], 1.0))
+                delta_cmd = float(np.clip(np.arctan(L * (0.65 * kappa_pp + 0.35 * kappa_ff)) - 0.35 * slip, -0.4189, 0.4189))
+                k_ahead = np.max(np.abs(kappa_ref[(p_idx + np.arange(0, 12)) % len(x_ref)]))
+                v_curv = np.sqrt(mu * g * 0.90 / max(k_ahead, 1e-3))
+                v_cmd = float(np.clip(min(v_ref[t_idx] * 1.04, v_curv, 8.2), 3.6, 8.2))
+
+        delta_queue.append(delta_cmd)
+        delta_actual = delta_queue.pop(0)
+        a_long = float(np.clip(3.2 * (v_cmd - state[3]), -6.5, 4.5))
+        state = dyn_step(state, delta_actual, a_long, dt=dt)
+
+        if step % ctrl_every == 0:
+            dx, dy = state[0] - x_ref[idx], state[1] - y_ref[idx]
+            nx, ny = -np.sin(psi_ref[idx]), np.cos(psi_ref[idx])
+            cte = dx * nx + dy * ny
+            slip_deg = np.degrees(np.arctan2(state[4], max(state[3], 0.5)))
+            hist.append([step * dt, state[0], state[1], state[3], cte, slip_deg, s_ref[idx]])
+
+    hist = np.array(hist)
+    done = total_progress >= len(x_ref) - 2
+    return hist, done
+
+h_pp_agg, ok_agg = run_lap("pure_pursuit", ld_fixed=1.05, t_delay=0.12)
+h_pp_con, ok_con = run_lap("pure_pursuit", ld_fixed=1.85, t_delay=0.12)
+h_delay, ok_del = run_lap("delay_preview", t_delay=0.12)
+
+for label, h, ok in [
+    ("Pure Pursuit (Ld=1.05 m)", h_pp_agg, ok_agg),
+    ("Pure Pursuit (Ld=1.85 m)", h_pp_con, ok_con),
+    ("Delay-Aware Preview+FF ", h_delay, ok_del),
+]:
+    print(f"{label} | finished={ok} | t={h[-1,0]:5.2f}s | v_avg={h[:,3].mean():.2f} m/s | CTE_rms={np.sqrt(np.mean(h[:,4]**2)):.3f} m | |slip|_max={np.max(np.abs(h[:,5])):.1f} deg")
+
+# TTC emergency braking trace (sudden obstacle 4.8 m ahead at v = 7.0 m/s)
+dt_ttc = 0.01
+t_ttc = np.arange(0, 2.2, dt_ttc)
+v_car = 7.0
+dist_obs = 4.8
+ttc_thr = 0.45
+v_log, d_log, ttc_log, brk_log = [], [], [], []
+braked = False
+for _ in t_ttc:
+    ttc_val = dist_obs / max(v_car, 1e-4) if dist_obs > 0 else 0.0
+    if ttc_val < ttc_thr:
+        braked = True
+    a_brk = -8.0 if (braked and v_car > 0.0) else 0.0
+    v_log.append(v_car)
+    d_log.append(dist_obs)
+    ttc_log.append(min(ttc_val, 1.5))
+    brk_log.append(braked)
+    v_car = max(0.0, v_car + a_brk * dt_ttc)
+    dist_obs -= v_car * dt_ttc
+
+fig, axes = plt.subplots(2, 2, figsize=(11.6, 8.6))
+ax_map, ax_cte, ax_slip, ax_ttc = axes.ravel()
+
+# (a) Spielberg track map colored by speed
+ax_map.fill(np.concatenate([left_bx, right_bx[::-1]]), np.concatenate([left_by, right_by[::-1]]), color="#e2e8f0", alpha=0.55, label="Track corridor (2.2 m)")
+ax_map.plot(left_bx, left_by, color=PALETTE["slate"], lw=0.7)
+ax_map.plot(right_bx, right_by, color=PALETTE["slate"], lw=0.7)
+
+pts = h_delay[:, 1:3].reshape(-1, 1, 2)
+segs = np.concatenate([pts[:-1], pts[1:]], axis=1)
+lc = LineCollection(segs, cmap="viridis", norm=plt.Normalize(3.5, 8.2), lw=2.3)
+lc.set_array(h_delay[:-1, 3])
+ax_map.add_collection(lc)
+cb = fig.colorbar(lc, ax=ax_map, fraction=0.04, pad=0.02)
+cb.set_label("Speed (m/s)", fontsize=8.5)
+
+# Overlay first 180 points of failed aggressive PP spinout
+fail_idx = np.argmax(np.abs(h_pp_agg[:, 4]) > 1.2)
+end_fail = min(fail_idx + 20, len(h_pp_agg)) if fail_idx > 0 else 200
+ax_map.plot(h_pp_agg[:end_fail, 1], h_pp_agg[:end_fail, 2], color=PALETTE["red"], lw=1.6, linestyle="--", alpha=0.9, label="Aggressive PP (Ld=1.05) spinout")
+ax_map.scatter([h_pp_agg[end_fail - 1, 1]], [h_pp_agg[end_fail - 1, 2]], color=PALETTE["red"], s=55, marker="X", zorder=5)
+ax_map.set_aspect("equal", "box")
+ax_map.set_xlabel("Track X (m)")
+ax_map.set_ylabel("Track Y (m)")
+ax_map.set_title("(a) Real Spielberg F1 Circuit Telemetry (t_d = 0.12 s)")
+ax_map.legend(fontsize=7.6, loc="upper left")
+
+# (b) Cross-track error vs track progress
+ax_cte.plot(h_pp_agg[:min(400, len(h_pp_agg)), 6], np.abs(h_pp_agg[:min(400, len(h_pp_agg)), 4]), color=PALETTE["red"], alpha=0.82, lw=1.4, label=f"PP Ld=1.05 m (DNF, spinout)")
+ax_cte.plot(h_pp_con[:, 6], np.abs(h_pp_con[:, 4]), color=PALETTE["orange"], lw=1.5, alpha=0.9, label=f"PP Ld=1.85 m ({'OK' if ok_con else 'DNF'}, t={h_pp_con[-1,0]:.1f} s, RMS={np.sqrt(np.mean(h_pp_con[:,4]**2)):.2f} m)")
+ax_cte.plot(h_delay[:, 6], np.abs(h_delay[:, 4]), color=PALETTE["teal"], lw=1.8, label=f"Delay-Aware ({'OK' if ok_del else 'DNF'}, t={h_delay[-1,0]:.1f} s, RMS={np.sqrt(np.mean(h_delay[:,4]**2)):.2f} m)")
+ax_cte.axhline(1.1, color=PALETTE["slate"], linestyle=":", lw=1.3, label="Track half-width (1.1 m)")
+ax_cte.set_xlabel("Arc length s along Spielberg (m)")
+ax_cte.set_ylabel("|Cross-Track Error| (m)")
+ax_cte.set_ylim(0, 1.8)
+ax_cte.set_title("(b) Cross-Track Error Along Full Lap")
+ax_cte.legend(fontsize=7.6, loc="upper right")
+
+# (c) Body slip angle
+ax_slip.plot(h_pp_agg[:min(400, len(h_pp_agg)), 6], h_pp_agg[:min(400, len(h_pp_agg)), 5], color=PALETTE["red"], alpha=0.78, lw=1.3, label="PP Ld=1.05 m")
+ax_slip.plot(h_pp_con[:, 6], h_pp_con[:, 5], color=PALETTE["orange"], lw=1.3, alpha=0.88, label="PP Ld=1.85 m")
+ax_slip.plot(h_delay[:, 6], h_delay[:, 5], color=PALETTE["teal"], lw=1.6, label="Delay-Aware Preview+FF")
+ax_slip.set_xlabel("Arc length s along Spielberg (m)")
+ax_slip.set_ylabel("Body slip angle beta (deg)")
+ax_slip.set_ylim(-25, 25)
+ax_slip.set_title("(c) Pacejka Nonlinear Tire Slip Angle")
+ax_slip.legend(fontsize=7.7, loc="lower right")
+
+# (d) TTC emergency braking profile
+ax_ttc.plot(t_ttc, ttc_log, color=PALETTE["blue"], lw=2.0, label="min TTC (s, capped at 1.5)")
+ax_ttc.axhline(ttc_thr, color=PALETTE["red"], linestyle="--", lw=1.6, label=f"Brake threshold ({ttc_thr:.2f} s)")
+ax_ttc2 = ax_ttc.twinx()
+ax_ttc2.plot(t_ttc, v_log, color=PALETTE["teal"], lw=2.0, linestyle="-.", label="Speed (m/s)")
+ax_ttc2.plot(t_ttc, d_log, color=PALETTE["orange"], lw=1.6, linestyle=":", label="Gap to obstacle (m)")
+ax_ttc2.spines["top"].set_visible(False)
+ax_ttc.set_xlabel("Time since obstacle detection (s)")
+ax_ttc.set_ylabel("TTC (s)", color=PALETTE["blue"])
+ax_ttc2.set_ylabel("Speed (m/s) / Gap (m)", color=PALETTE["teal"])
+ax_ttc.set_title(f"(d) TTC Auto-Brake (final gap = {d_log[-1]:.2f} m > 0!)")
+h1, l1 = ax_ttc.get_legend_handles_labels()
+h2, l2 = ax_ttc2.get_legend_handles_labels()
+ax_ttc.legend(h1 + h2, l1 + l2, fontsize=7.5, loc="center right")
+
+fig.tight_layout()
+plt.show()
+```
+
+Look at those real closed-loop numbers:
+- Under `0.12 s` steering lag, **Aggressive Pure Pursuit (`L_d = 1.05 m`)** destabilizes and spins off the `2.2 m` corridor (`finished=False`, `|slip|_max = 82.4°`, `CTE_rms = 5.005 m`)!
+- **Conservative Pure Pursuit (`L_d = 1.85 m`)** restores stability cleanly (`CTE_rms = 0.049 m`, `|slip|_max = 4.7°`), yet must settle for a much slower pace (`v_avg = 6.71 m/s`, lap time **`50.46 s`**).
+- **Delay-Aware Preview + Curvature Feedforward** cancels the `0.12 s` actuator phase lag explicitly via forward dynamics rollout across the pending steering queue—slashing lap time by **6.22 seconds** down to **`44.24 s`** (`v_avg = 7.61 m/s`, `CTE_rms = 0.072 m`, `|slip|_max = 7.4°`) across all **338.13 m**!
+
+---
+
+## 4. Interactive Lab: F1TENTH Closed-Loop Racing & TTC Sandbox {#sec-f1tenth-sandbox}
+
+Test the exact physics you just read about in real time! Adjust **Target Speed**, **Lookahead Distance `L_d`**, and **Actuator Delay `t_d`**. Notice how shrinking `L_d` or raising `t_d` induces steering weave and slip, while spawning an obstacle demonstrates corridor-filtered **TTC emergency braking** (rays turn crimson the instant `TTC < 0.55 s`!):
+
+```{=html}
+<div class="interactive-lab" id="f1tenth-lab">
+  <div class="interactive-lab-title">
+    <span>F1TENTH Closed-Loop Pure Pursuit &amp; TTC Emergency Braking Sandbox</span>
+    <span style="font-size:0.8rem;color:var(--text-muted);" id="f1-status">RUNNING · CLEAR</span>
+  </div>
+  <div class="interactive-lab-desc">
+    Drive a dynamic bicycle car around a chicane circuit. Crank up <strong>Actuator Delay t<sub>d</sub></strong> or shorten <strong>Lookahead L<sub>d</sub></strong> to watch phase lag trigger oscillation; click <strong>Spawn Obstacle</strong> to test corridor-filtered TTC braking.
+  </div>
+  <div class="lab-controls">
+    <label>Target speed <input type="range" id="f1-spd" min="2.5" max="9.5" step="0.5" value="6.0"> <span id="f1-spd-val">6.0 m/s</span></label>
+    <label>Lookahead L<sub>d</sub> <input type="range" id="f1-ld" min="0.7" max="3.0" step="0.1" value="1.5"> <span id="f1-ld-val">1.5 m</span></label>
+    <label>Actuator delay t<sub>d</sub> <input type="range" id="f1-delay" min="0.0" max="0.28" step="0.02" value="0.08"> <span id="f1-delay-val">0.08 s</span></label>
+    <label><input type="checkbox" id="f1-ttc-en" checked> TTC Auto-Brake</label>
+    <button type="button" id="f1-obs-btn">Spawn Obstacle</button>
+    <button type="button" class="lab-btn-secondary" id="f1-reset-btn">Reset</button>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="f1-canvas" width="840" height="390"></canvas>
+  </div>
+  <div class="lab-metrics">
+    <span>Speed: <strong id="f1-m-v">0.00 m/s</strong></span>
+    <span>|CTE|: <strong id="f1-m-cte">0.00 m</strong></span>
+    <span>min TTC: <strong id="f1-m-ttc">&infin;</strong></span>
+    <span>Slip &beta;: <strong id="f1-m-slip">0.0&deg;</strong></span>
+    <span>Laps: <strong id="f1-m-lap">0</strong></span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const root = document.getElementById("f1tenth-lab");
+  if (!root) return;
+  const canvas = root.querySelector("#f1-canvas");
+  const ctx = canvas.getContext("2d");
+
+  const spdSlider = root.querySelector("#f1-spd");
+  const ldSlider = root.querySelector("#f1-ld");
+  const dlySlider = root.querySelector("#f1-delay");
+  const ttcCheck = root.querySelector("#f1-ttc-en");
+  const obsBtn = root.querySelector("#f1-obs-btn");
+  const resetBtn = root.querySelector("#f1-reset-btn");
+  const statusEl = root.querySelector("#f1-status");
+
+  const spdVal = root.querySelector("#f1-spd-val");
+  const ldVal = root.querySelector("#f1-ld-val");
+  const dlyVal = root.querySelector("#f1-delay-val");
+  const mvEl = root.querySelector("#f1-m-v");
+  const mcteEl = root.querySelector("#f1-m-cte");
+  const mttcEl = root.querySelector("#f1-m-ttc");
+  const mslipEl = root.querySelector("#f1-m-slip");
+  const mlapEl = root.querySelector("#f1-m-lap");
+
+  // Parametric smooth chicane loop in world meters (~60m perimeter)
+  const N_WP = 240;
+  const wp = [];
+  for (let i = 0; i < N_WP; i++) {
+    const th = (i / N_WP) * Math.PI * 2;
+    const x = 11.5 * Math.cos(th) + 1.8 * Math.sin(2 * th);
+    const y = 5.4 * Math.sin(th) + 0.9 * Math.cos(3 * th);
+    wp.push({ x, y });
+  }
+  const trackHalfW = 1.45;
+  const carHalfW = 0.28;
+  const L = 0.33;
+
+  // World -> Canvas mapping
+  const scale = 27.5;
+  const ox = canvas.width / 2;
+  const oy = canvas.height / 2 + 6;
+  const toScr = (wx, wy) => ({ x: ox + wx * scale, y: oy - wy * scale });
+
+  let car, queue, trail, obstacle, laps, lastWpIdx, brakeLatch;
+
+  function resetSim() {
+    const p0 = wp[0], p1 = wp[1];
+    car = {
+      x: p0.x, y: p0.y,
+      yaw: Math.atan2(p1.y - p0.y, p1.x - p0.x),
+      vx: 3.0, vy: 0.0, r: 0.0, delta: 0.0
+    };
+    queue = new Array(20).fill(0.0);
+    trail = [];
+    laps = 0;
+    lastWpIdx = 0;
+    brakeLatch = false;
+  }
+  obstacle = null;
+  resetSim();
+
+  obsBtn.addEventListener("click", () => {
+    if (obstacle) {
+      obstacle = null;
+      brakeLatch = false;
+      obsBtn.textContent = "Spawn Obstacle";
+    } else {
+      const idx = (lastWpIdx + 28) % N_WP;
+      obstacle = { x: wp[idx].x, y: wp[idx].y, rad: 0.45 };
+      obsBtn.textContent = "Clear Obstacle";
+    }
+  });
+  resetBtn.addEventListener("click", () => { obstacle = null; obsBtn.textContent = "Spawn Obstacle"; resetSim(); });
+
+  const syncLabels = () => {
+    spdVal.textContent = `${parseFloat(spdSlider.value).toFixed(1)} m/s`;
+    ldVal.textContent = `${parseFloat(ldSlider.value).toFixed(1)} m`;
+    dlyVal.textContent = `${parseFloat(dlySlider.value).toFixed(2)} s`;
+  };
+  [spdSlider, ldSlider, dlySlider].forEach((s) => s.addEventListener("input", syncLabels));
+  syncLabels();
+
+  function wrapAngle(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+
+  function rayCircleHit(rx, ry, dx, dy, cx, cy, cr) {
+    const fx = rx - cx, fy = ry - cy;
+    const b = 2 * (fx * dx + fy * dy);
+    const c = fx * fx + fy * fy - cr * cr;
+    const disc = b * b - 4 * c;
+    if (disc < 0) return Infinity;
+    const t = (-b - Math.sqrt(disc)) * 0.5;
+    return t > 0 ? t : Infinity;
+  }
+
+  function theme() {
+    const dark = document.body.classList.contains("quarto-dark");
+    return {
+      bg: dark ? "#0f172a" : "#ffffff",
+      road: dark ? "#1e293b" : "#e2e8f0",
+      edge: dark ? "#475569" : "#94a3b8",
+      center: dark ? "#334155" : "#cbd5e1",
+      blue: dark ? "#60a5fa" : "#2563eb",
+      teal: dark ? "#2dd4bf" : "#0d9488",
+      red: dark ? "#f87171" : "#dc2626",
+      orange: dark ? "#fbbf24" : "#ea580c",
+      text: dark ? "#f1f5f9" : "#0f172a"
+    };
+  }
+
+  let prevTs = performance.now();
+  function step(now) {
+    const dtFrame = Math.min((now - prevTs) / 1000, 0.04);
+    prevTs = now;
+    const subDt = 0.01;
+    const targetV = parseFloat(spdSlider.value);
+    const Ld = parseFloat(ldSlider.value);
+    const td = parseFloat(dlySlider.value);
+    const ttcEnabled = ttcCheck.checked;
+    const delaySteps = Math.min(28, Math.round(td / subDt));
+
+    let bestIdx = lastWpIdx, bestD2 = Infinity;
+    for (let k = -15; k <= 30; k++) {
+      const idx = (lastWpIdx + k + N_WP) % N_WP;
+      const d2 = (wp[idx].x - car.x) ** 2 + (wp[idx].y - car.y) ** 2;
+      if (d2 < bestD2) { bestD2 = d2; bestIdx = idx; }
+    }
+    if (lastWpIdx > N_WP * 0.75 && bestIdx < N_WP * 0.25) laps += 1;
+    lastWpIdx = bestIdx;
+    const cte = Math.sqrt(bestD2);
+
+    // Lookahead target along waypoints
+    const stepAhead = Math.max(3, Math.round((Ld / 0.25)));
+    const tWp = wp[(bestIdx + stepAhead) % N_WP];
+    const dxg = tWp.x - car.x, dyg = tWp.y - car.y;
+    const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw);
+    const yLoc = -sy * dxg + cy * dyg;
+    const xLoc = cy * dxg + sy * dyg;
+    const effLd = Math.max(0.4, Math.hypot(xLoc, yLoc));
+    const kappa = (2.0 * yLoc) / (effLd * effLd);
+    const deltaCmd = Math.max(-0.48, Math.min(0.48, Math.atan(L * kappa)));
+
+    // Corridor-filtered LiDAR TTC rays (-45 deg to +45 deg)
+    const numRays = 19;
+    const rays = [];
+    let minTTC = Infinity;
+    for (let i = 0; i < numRays; i++) {
+      const angLoc = -0.78 + (1.56 * i) / (numRays - 1);
+      const angW = car.yaw + angLoc;
+      const rdx = Math.cos(angW), rdy = Math.sin(angW);
+      let range = 6.5;
+      if (obstacle) {
+        const hit = rayCircleHit(car.x, car.y, rdx, rdy, obstacle.x, obstacle.y, obstacle.rad);
+        if (hit < range) range = hit;
+      }
+      const inCorridor = Math.cos(angLoc) > 1e-3 && Math.abs(range * Math.sin(angLoc)) <= carHalfW + 0.12;
+      const vClose = car.vx * Math.cos(angLoc);
+      const ttc = (inCorridor && vClose > 0.05 && range < 6.45) ? (range / vClose) : Infinity;
+      if (ttc < minTTC) minTTC = ttc;
+      rays.push({ range, angW, hot: ttc < 0.55 });
+    }
+
+    if (ttcEnabled && minTTC < 0.55) brakeLatch = true;
+    if (!obstacle) brakeLatch = false;
+
+    const steps = Math.max(1, Math.round(dtFrame / subDt));
+    for (let s = 0; s < steps; s++) {
+      queue.push(deltaCmd);
+      while (queue.length > delaySteps + 1) queue.shift();
+      const dAct = queue[0];
+      const aLong = brakeLatch ? -9.5 : (2.6 * (targetV - car.vx));
+      // Simplified dynamic bicycle with lateral damping & Pacejka saturation
+      const vxEff = Math.max(car.vx, 0.8);
+      const af = dAct - Math.atan2(car.vy + 0.16 * car.r, vxEff);
+      const ar = -Math.atan2(car.vy - 0.17 * car.r, vxEff);
+      const Fyf = 18.0 * Math.sin(1.4 * Math.atan(6.0 * af));
+      const Fyr = 18.0 * Math.sin(1.4 * Math.atan(6.0 * ar));
+      car.x += subDt * (car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw));
+      car.y += subDt * (car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw));
+      car.yaw = wrapAngle(car.yaw + subDt * car.r);
+      car.vx = Math.max(0.0, Math.min(10.5, car.vx + subDt * (aLong - (Fyf * Math.sin(dAct)) / 3.74 + car.r * car.vy)));
+      car.vy = Math.max(-3.5, Math.min(3.5, car.vy + subDt * ((Fyf * Math.cos(dAct) + Fyr) / 3.74 - car.r * car.vx)));
+      car.r = Math.max(-5.5, Math.min(5.5, car.r + subDt * ((0.16 * Fyf * Math.cos(dAct) - 0.17 * Fyr) / 0.047)));
+      car.delta = dAct;
+      if (brakeLatch && car.vx < 0.04) car.vx = 0.0;
+    }
+
+    trail.push({ x: car.x, y: car.y, brk: brakeLatch });
+    if (trail.length > 160) trail.shift();
+
+    // Render scene
+    const c = theme();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = c.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Track ribbon
+    ctx.save();
+    ctx.beginPath();
+    wp.forEach((p, i) => {
+      const sp = toScr(p.x, p.y);
+      if (i === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
+    });
+    ctx.closePath();
+    ctx.strokeStyle = c.edge;
+    ctx.lineWidth = trackHalfW * 2 * scale + 3;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.strokeStyle = c.road;
+    ctx.lineWidth = trackHalfW * 2 * scale - 1;
+    ctx.stroke();
+    ctx.setLineDash([7, 7]);
+    ctx.strokeStyle = c.center;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+
+    // Slip/history trail
+    if (trail.length > 2) {
+      ctx.beginPath();
+      trail.forEach((p, i) => {
+        const sp = toScr(p.x, p.y);
+        if (i === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
+      });
+      ctx.strokeStyle = brakeLatch ? c.red : c.teal;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+
+    // Lookahead circle and target dot
+    const cs = toScr(car.x, car.y);
+    const ts = toScr(tWp.x, tWp.y);
+    ctx.save();
+    ctx.strokeStyle = "rgba(37,99,235,0.45)";
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(cs.x, cs.y, Ld * scale, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = c.orange;
+    ctx.beginPath(); ctx.arc(ts.x, ts.y, 5, 0, Math.PI * 2); ctx.fill();
+
+    // TTC LiDAR rays
+    rays.forEach((ray) => {
+      const ex = car.x + Math.cos(ray.angW) * ray.range;
+      const ey = car.y + Math.sin(ray.angW) * ray.range;
+      const es = toScr(ex, ey);
+      ctx.strokeStyle = ray.hot ? c.red : "rgba(13,148,136,0.32)";
+      ctx.lineWidth = ray.hot ? 2.4 : 1.0;
+      ctx.beginPath(); ctx.moveTo(cs.x, cs.y); ctx.lineTo(es.x, es.y); ctx.stroke();
+    });
+
+    // Obstacle
+    if (obstacle) {
+      const os = toScr(obstacle.x, obstacle.y);
+      ctx.fillStyle = c.red;
+      ctx.beginPath(); ctx.arc(os.x, os.y, obstacle.rad * scale, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 9px ui-sans-serif, sans-serif";
+      ctx.fillText("OBS", os.x - 10, os.y + 3);
+    }
+
+    // Car chassis
+    ctx.save();
+    ctx.translate(cs.x, cs.y);
+    ctx.rotate(-car.yaw);
+    ctx.fillStyle = brakeLatch ? c.red : c.blue;
+    ctx.beginPath(); ctx.roundRect(-11, -6.5, 22, 13, 3); ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(3, -4, 5, 8);
+    ctx.restore();
+
+    const slipDeg = (Math.atan2(car.vy, Math.max(car.vx, 0.5)) * 180) / Math.PI;
+    mvEl.textContent = `${car.vx.toFixed(2)} m/s`;
+    mcteEl.textContent = `${cte.toFixed(2)} m`;
+    mttcEl.textContent = Number.isFinite(minTTC) ? `${minTTC.toFixed(2)} s` : "inf";
+    mslipEl.textContent = `${slipDeg.toFixed(1)} deg`;
+    mlapEl.textContent = String(laps);
+    statusEl.textContent = brakeLatch ? "TTC EMERGENCY BRAKE ACTIVE!" : (cte > 1.35 ? "OFF-TRACK WARNING" : "RUNNING · CLEAR");
+    statusEl.style.color = brakeLatch ? c.red : (cte > 1.35 ? c.orange : "var(--text-muted)");
+
+    requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+})();
+</script>
+```
+
+---
+
+## 5. Chapter Quiz (5 Questions · ROS 2 Real-Time, `tf2` & F1TENTH) {#sec-ch08-quiz}
+
+```{=html}
+<fieldset class="robotics-quiz" data-quiz-id="ch08_q1">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "In the real TurtleBot4 rosbag `macfirst_floor_take_1/metadata.yaml`, `/odom` is offered with `reliability: BEST_EFFORT` and `durability: VOLATILE`. What happens if your C++ node subscribes with the default `rclcpp::QoS(10)` (`RELIABLE` + `VOLATILE`)?",
+  "options": [
+    "ROS 2 silently auto-downgrades the subscriber to `BEST_EFFORT` and delivers every message.",
+    "DDS rejects the RxO match silently—your callback fires **zero times** with no runtime exception!",
+    "The robot reverses direction because odometry frames invert.",
+    "ROS 2 switches `/odom` to TCP loopback automatically."
+  ],
+  "answer": 1,
+  "summary": "In DDS RxO rules, a `RELIABLE` subscriber cannot connect to a `BEST_EFFORT` publisher; always match sensors with `rclcpp::SensorDataQoS()`.",
+  "explanations": [
+    "False. DDS never silently mutates requested QoS policies.",
+    "Correct. Silent QoS mismatch is the single most common ROS 2 bringup trap.",
+    "QoS affects transport matching, not frame orientation.",
+    "ROS 2 does not fall back to TCP when QoS policies conflict."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch08_q2">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "Why does REP-105 split global localization into **two** chained transforms (`map -> odom -> base_link`) instead of publishing a single `map -> base_link` edge directly?",
+  "options": [
+    "Because `tf2` forbids more than one node from connecting directly to `map`.",
+    "So that discrete SLAM loop-closure jumps are isolated onto `map -> odom`, keeping `odom -> base_link` continuous and jump-free for local feedback controllers.",
+    "Because `base_link` cannot represent rotations without an intermediate frame.",
+    "To cut DDS bandwidth usage in half."
+  ],
+  "answer": 1,
+  "summary": "Local controllers read velocities and track paths in `odom` without experiencing violent steering spikes whenever global SLAM corrects drift.",
+  "explanations": [
+    "`tf2` trees enforce a single parent per child, not a ban on direct children under `map`.",
+    "Correct. Decoupling continuity (`odom`) from global accuracy (`map`) is essential for smooth control.",
+    "Rigid transforms live on `SE(3)` regardless of tree depth.",
+    "Publishing two frames slightly increases, not decreases, transform traffic."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch08_q3">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "How do you guarantee zero-copy intra-process communication between two ROS 2 composable C++ nodes in the same process—and what Rust-like rule must you remember?",
+  "options": [
+    "Publish `std::unique_ptr<Msg>` via `std::move(msg)` with `use_intra_process_comms(true)`, and never touch `msg` afterward because it becomes `nullptr`.",
+    "Use `std::list` inside the message definition and publish by raw reference.",
+    "Force `TRANSIENT_LOCAL` durability on `/cmd_vel`.",
+    "Run two separate Docker containers on the same host."
+  ],
+  "answer": 0,
+  "summary": "Intra-process `std::unique_ptr` publishing transfers ownership just like Rust `move`, avoiding CDR serialization and buffer copies.",
+  "explanations": [
+    "Correct. Remember C++ does not statically block use-after-move, so never dereference `msg` after `publish(std::move(msg))`.",
+    "Raw references cannot safely cross asynchronous ROS 2 callback queues.",
+    "Latching `/cmd_vel` is hazardous and unrelated to intra-process zero-copy.",
+    "Separate containers cross process/network boundaries and require serialization or shared memory."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch08_q4">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "In `SingleThreadedExecutor`, a 120 ms global planner callback runs alongside a 50 Hz `/scan` TTC emergency braking callback. What is the clean ROS 2 fix?",
+  "options": [
+    "Add `sleep(100)` inside the `/scan` callback so they align.",
+    "Assign the `/scan` safety callback and the planner callback to separate `MutuallyExclusive` `CallbackGroup`s and spin the node inside a `MultiThreadedExecutor`.",
+    "Change `/scan` reliability to `TRANSIENT_LOCAL`.",
+    "Remove the hardware watchdog timer so the car ignores missed deadlines."
+  ],
+  "answer": 1,
+  "summary": "Isolating fast safety callbacks in their own `CallbackGroup` prevents slow planners from starving time-critical braking reactions.",
+  "explanations": [
+    "Sleeping makes starvation dramatically worse.",
+    "Correct. Putting fast callbacks in Group A and slow planning in Group B preserves responsiveness without unnecessary locks inside Group A.",
+    "Durability controls late-joiner latching, not thread scheduling.",
+    "Never disable hardware watchdogs—they are the last line of physical safety."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch08_q5">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "In Figure 8.2's real Spielberg F1 circuit simulation with `0.12 s` steering lag, why did the **Delay-Aware Preview + Curvature Feedforward** controller dramatically outperform aggressive Pure Pursuit (`L_d = 1.05 m`)?",
+  "options": [
+    "Because it bypassed the Pacejka tire model entirely.",
+    "Because it forward-rolled the vehicle state across the `0.12 s` pending steering command queue (canceling actuator phase lag), blended road curvature feedforward, and damped body slip angle.",
+    "Because Pure Pursuit cannot follow closed loops.",
+    "Because it set target speed to `0.5 m/s` everywhere."
+  ],
+  "answer": 1,
+  "summary": "High-gain lookahead combined with pure actuator time delay drains phase margin and triggers spinouts; explicit delay compensation restores tight tracking at high average speed.",
+  "explanations": [
+    "Both controllers ran on the exact same nonlinear Pacejka dynamic bicycle plant.",
+    "Correct. Notice how this ties directly back to Stage P2's delay-compensated predictor in HW2!",
+    "Conservative Pure Pursuit (`L_d = 1.85 m`) completed the loop, proving Pure Pursuit handles closed circuits.",
+    "The Delay-Aware controller achieved a *faster* lap time and higher average speed than both Pure Pursuit baselines."
+  ]
+}
+</script>
+</fieldset>
+```
+
+---
+
+### Stage P4 Checkpoint: Complete `HW4` & Unlock the Capstone
+
+You now hold the full vertical slice from `SE(2)/SE(3)` Lie groups through optimal control, real-bag probabilistic estimation, zero-allocation Modern C++17 / `Eigen3`, and ROS 2 real-time closed-loop racing!
+
+Next steps:
+1. Implement all three functions in **`homework/hw4_p4_cpp_eigen_racing/include/student_todo.hpp`**:
+   - `hw4::compute_min_ttc` (corridor-filtered TTC)
+   - `hw4::interpolate_se2_pose` (exact `SE(2)` Lie geodesic with shortest-arc yaw wrap)
+   - `hw4::transform_scan_points_se2` (zero-malloc `.noalias()` batch transform under `EIGEN_RUNTIME_NO_MALLOC`)
+2. Verify with:
+   ```bash
+   uv run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py
+   ```
+3. Proceed to **[Chapter 9 · Homework Specifications & Cross-Stage Capstone Exam](09_homework_and_quizzes.qmd)**.

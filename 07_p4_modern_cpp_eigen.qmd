@@ -1,0 +1,1206 @@
+# Modern C++17 / Eigen3 Zero-Allocation Numerical Engines {#sec-p4-cpp-eigen}
+
+Across Stages P1–P3 we worked inside the comfort of Python, NumPy, and SciPy to derive Lie-group kinematics, solve discrete-time LQR and MPPI, and execute 2D ESDF particle filtering and ICP on real TurtleBot4 rosbag recordings. If you come from **`RustForge-RL`** (Rust ownership, borrow checking, PyO3 zero-copy bindings, and end-to-end throughput benchmarks) and **`ApexPINN`** (JAX/Diffrax automatic differentiation and XLA kernel fusion), a sharp question naturally arises:
+
+> "If Rust already gives me compiler-enforced memory safety with zero-cost abstractions, and JAX already fuses array operators via XLA, why are nearly all production robotics stacks—`rclcpp`, `tf2`, `ros2_control`, `KISS-ICP` / `Kinematic-ICP`, `Pinocchio`, `GTSAM`—still built on **Modern C++17 + `Eigen3`**?"
+
+The answer is neither blind legacy inertia nor simply "C++ is fast." Production robotics control loops run under **microsecond-to-millisecond hard real-time tail-latency budgets** while interfacing directly with ROS 2 intra-process zero-copy messaging, deterministic hardware drivers, and compile-time fixed-size linear-algebra templates. While Rust is rapidly gaining traction in modern robotics middleware (`zenoh`, `rerun`, `dora-rs`), the overwhelming majority of autonomous driving, legged locomotion, and manipulation codebases you will read and modify over the next five years remain Modern C++17/20 + `Eigen3`.
+
+The good news: arriving with Rust ownership instincts is an **unfair advantage**. Once you translate the invariants that `rustc` enforces automatically into explicit **contracts and runtime guards** in C++, you can write clean, idiomatic robotics code and immediately spot three silent failure modes that trip up even seasoned C++ developers.
+
+::: {.bridge-note}
+**Bridging from `RustForge-RL` and `ApexPINN` to Modern C++17 / `Eigen3`:**
+
+- **Ownership & Lifetimes**: In `RustForge-RL`, PyO3 exposes NumPy buffers as immutable slices `&[f64]`, and the borrow checker rejects dangling references or read/write aliasing at compile time. In C++17, `std::unique_ptr<T>`, `const T&`, `Eigen::Ref<const T>`, and `Eigen::Map<const T>` encode the exact same semantics—the compiler simply stops enforcing them for you.
+- **Operator Fusion**: In `ApexPINN`, JAX/XLA fuses `y = a * x + b * z + c` into a single kernel with no intermediate tensor allocation. In C++, `Eigen3` achieves the same single-pass loop fusion at compile time via **Expression Templates**—with the sharp caveat that `auto` can silently capture an expression referencing a destroyed temporary!
+:::
+
+---
+
+## 1. Rust (`RustForge-RL`) → Modern C++17/20 Mental Translation {#sec-rust-cpp-bridge}
+
+Skip C++98 habits (`new`/`delete`, raw owning pointers, hand-rolled linked lists). Modern robotics engineering forbids raw owning pointers and binds every resource—heap buffers, mutex locks, file descriptors, CUDA streams—to deterministic stack lifetimes via **RAII** (Resource Acquisition Is Initialization). The table below maps concepts you already mastered in `RustForge-RL` directly onto Modern C++17/20.
+
+| Rust Concept (`RustForge-RL`) | Modern C++17/20 Equivalent | Key Semantic Difference & Pitfall |
+| :--- | :--- | :--- |
+| Unique heap ownership `Box<T>` | `std::unique_ptr<T>` (`std::make_unique`) | Same zero overhead; destructor frees automatically. Pitfall: C++ allows touching a moved-from `unique_ptr` (it becomes `nullptr`) |
+| Shared ownership `Arc<Mutex<T>>` | `std::shared_ptr<T>` + separate `std::mutex` | C++ `std::mutex` **does not wrap `T`**; the compiler cannot stop unlocked reads or writes |
+| Shared borrow `&T` | `const T&` | Zero-copy read-only view. Pitfall: no `'a` lifetime annotations—returning a local `const T&` is silent UB |
+| Exclusive borrow `&mut T` | `T&` | Mutable reference. Pitfall: **multiple `T&` and `const T&` may alias the same memory simultaneously** |
+| Contiguous slice `&[f64]` / `&mut [f64]` | `std::span<const double>` (C++20) / `Eigen::Ref<const Eigen::VectorXd>` | Non-owning `(ptr, len)` view; in C++17 use `Eigen::Map` or `Eigen::Ref` |
+| String slice `&str` | `std::string_view` (C++17) | Lightweight pointer + length; never bind to a temporary `std::string` return value |
+| Move semantics (default move) | `std::move(x)` (rvalue cast `T&&`) | Rust forbids use-after-move (`E0382`); C++ leaves moved-from objects in a **valid-but-unspecified** state |
+| `Drop` trait | Destructor `~ClassName()` (RAII) | Deterministically executed on scope exit or stack unwinding; underpins `std::lock_guard` |
+| `Option<T>` | `std::optional<T>` (C++17) | Stack-allocated nullable value; replaces magic `-1` / `nullptr` error sentinels |
+| `Result<T, E>` | Exceptions / `std::variant` / `std::expected` (C++23) | Hard real-time loops typically avoid throwing exceptions and return status codes or `std::optional` |
+| Tuple destructuring / `match` | Structured bindings `const auto &[a, b] = pair;` (C++17) | Used extensively in PRBonn `kinematic-icp` (Section 3) |
+| `Cargo.toml` + `Cargo.lock` | Target-based `CMakeLists.txt` (`target_*`) | Dependencies arrive via `find_package`, `ament_cmake`, or `FetchContent` |
+
+> **The Rule of Zero:** When authoring application classes (filters, local maps, controllers), compose RAII members (`std::vector`, `std::array`, `std::unique_ptr`, `Eigen::Matrix`) and write **zero** custom destructors, copy constructors, or move constructors. Only write custom destructors when wrapping low-level OS or hardware C handles.
+
+<details class="derivation-details">
+<summary>Click to expand: Why Rust eliminates aliasing bugs at compile time while C++ requires contracts and guards</summary>
+<div class="derivation-body">
+In `RustForge-RL`, passing the same buffer as both mutable output and immutable input fails to compile immediately:
+
+```rust
+fn update_inplace(out: &mut [f64], inp: &[f64]) { /* ... */ }
+// Compile error E0502: cannot borrow `x` as immutable because it is also borrowed as mutable
+update_inplace(&mut x, &x);
+```
+
+Rust's invariant—**Aliasing XOR Mutability**—proves that `out` and `inp` point to disjoint memory ranges. That eliminates read/write corruption and simultaneously lets LLVM emit aggressive vectorization (`noalias` IR metadata).
+
+By contrast, C++ inherits C's ABI assumptions and **must assume two same-type pointers/references may overlap** (strict aliasing forbids unrelated type punning, not two `double*` arguments sharing an address). That yields a painful trade-off in linear algebra:
+
+1. **Correctness hazard**: In `Eigen3`, `B = A * B;` reads and writes the same matrix `B`. Updating row 0 in place corrupts inputs needed for row 1. Eigen therefore defaults to allocating a **hidden temporary matrix on the heap** before copying back into `B`.
+2. **Real-time latency hazard**: Hidden heap temporaries shatter zero-malloc promises inside a 500 Hz control loop. Yet blindly adding `.noalias()` when overlap *does* exist produces **silent numerical corruption** with no compiler error and no crash.
+</div>
+</details>
+
+### 1.1 Modern Target-Based `CMakeLists.txt` (Ditch Global `include_directories`)
+
+Translate your `Cargo.toml` mindset directly into modern CMake: attach every include path, language standard, macro definition, compiler warning flag, and link dependency to an **explicit target**, controlling transitive visibility via `PRIVATE`, `PUBLIC`, and `INTERFACE`:
+
+```cmake
+# Modern target-based CMake (mirrors HW4's CMakeLists.txt)
+cmake_minimum_required(VERSION 3.16)
+project(racing_core LANGUAGES CXX)
+
+find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+
+# Header-only library target (analogous to a Rust crate library interface)
+add_library(racing_core INTERFACE)
+target_include_directories(racing_core INTERFACE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_link_libraries(racing_core INTERFACE Eigen3::Eigen)
+target_compile_features(racing_core INTERFACE cxx_std_17)
+
+# Executable test target with runtime heap-allocation trap and strict warnings
+add_executable(test_racing tests/test_main.cpp)
+target_link_libraries(test_racing PRIVATE racing_core)
+target_compile_definitions(test_racing PRIVATE EIGEN_RUNTIME_NO_MALLOC)
+target_compile_options(test_racing PRIVATE -O2 -Wall -Wextra -Wconversion -Wcast-align)
+```
+
+- `PRIVATE`: internal to this target only.
+- `PUBLIC`: used by this target *and* propagated to every downstream consumer.
+- `INTERFACE`: propagated only to consumers (standard for header-only libraries).
+
+---
+
+## 2. Deep Dive into `Eigen3`: Memory Layout, Zero-Copy, and Three Silent Killers {#sec-eigen-deep-dive}
+
+`Eigen3` (version `3.4.0` installed locally at `/usr/include/eigen3`) is the de facto linear-algebra engine of modern robotics. Three foundational habits govern both speed and correctness.
+
+### 2.1 Fixed-Size vs Dynamic Allocation, Column-Major Order, and SIMD Alignment
+
+| `Eigen3` Type | Storage | Memory Order | Typical Robotics Role |
+| :--- | :--- | :--- | :--- |
+| `Eigen::Matrix3d` / `Eigen::Vector3d` | **Stack** | Column-major (72 / 24 bytes fixed) | Rotation $\mathbf{R} \in SO(3)$, positions, twists |
+| `Eigen::Isometry2d` / `Eigen::Isometry3d` | **Stack** | Homogeneous $3\times 3$ / $4\times 4$ matrix | Rigid-body transforms $\mathbf{T}_{wb} \in SE(2)/SE(3)$ |
+| `Eigen::Rotation2Dd` | **Stack** | Single scalar angle $\theta$ | Planar rotation (`.toRotationMatrix()` allocates nothing) |
+| `Eigen::Matrix2Xd` | **Heap** | Column-major: **each $(x_i, y_i)^\top$ point is contiguous** | 2D LiDAR scan buffer ($2 \times 1080$): unit-stride SIMD loads |
+| `Eigen::Matrix<double, -1, -1, Eigen::RowMajor>` | **Heap** | Row-major (matches NumPy C-order) | Occupancy grids, ESDF maps, camera images |
+
+Notice why HW4 mandates **`Eigen::Matrix2Xd`** (2 rows × $N$ columns, column-major default) rather than `Eigen::MatrixX2d`:
+In column-major layout, `local_pts` sits in memory as `[x0, y0, x1, y1, x2, y2, ...]`. Transforming every beam $\mathbf{R}\mathbf{p}_i + \mathbf{t}$ loads each $(x_i, y_i)$ pair as an adjacent 16-byte register pair with stride 1, maximizing hardware prefetching. By contrast, a column-major `MatrixX2d` packs all $x_i$ before all $y_i$, forcing an $8N$-byte jump between a point's own coordinates (80 KB stride at $N = 10{,}000$, thrashing L1 cache!).
+
+> **Note on fixed-size vectorizable alignment**: Types such as `Eigen::Vector4d`, `Eigen::Matrix4d`, and `Eigen::Isometry3d` require 16- or 32-byte alignment for SSE/AVX instructions. C++17 over-aligned `operator new` eliminates most legacy heap-alignment bugs for `std::make_unique` and `new`, yet you should still verify alignment whenever casting raw byte streams into `Eigen::Map` (see Killer #4 in the interactive Bug-Hunt lab) or when interoperating with older C++14 containers using `Eigen::aligned_allocator<T>`.
+
+### 2.2 `Eigen::Map` and `Eigen::Ref`: Zero-Copy Wrappers over Sensor Buffers
+
+Never write a manual loop copying `sensor_msgs::msg::LaserScan::ranges` (`std::vector<float>`) or a contiguous NumPy buffer into a fresh `Eigen::VectorXd`. Wrap the raw memory directly:
+
+```cpp
+// Zero-copy read-only wrapper over raw C pointer / std::vector / NumPy C buffer
+void inspect_scan(const float* raw_ranges, std::size_t n) {
+  Eigen::Map<const Eigen::VectorXf> ranges(raw_ranges, static_cast<Eigen::Index>(n));
+  const float mean_r = ranges.mean();
+  (void)mean_r;
+}
+
+// Generic zero-copy API accepting VectorXd, MatrixXd columns, Blocks, or Eigen::Map
+double compute_min_ttc(const Eigen::Ref<const Eigen::VectorXd>& ranges, ...);
+```
+
+In Rust terms, `Eigen::Map<const Eigen::VectorXd>` plays the role of `std::slice::from_raw_parts(ptr, len)`, and `const Eigen::Ref<const Eigen::VectorXd>&` acts like `&[f64]`—zero copies and zero heap allocations whenever the caller supplies contiguous unit-stride storage. (Warning: passing a strided non-contiguous slice into `const Eigen::Ref<const Eigen::VectorXd>&` *can* trigger a hidden temporary copy unless you explicitly declare `Eigen::InnerStride<>`.)
+
+<details class="derivation-details">
+<summary>Click to expand: How Eigen3 Expression Templates fuse loops like JAX XLA</summary>
+<div class="derivation-body">
+With naive C++ operator overloading that returns a concrete `VectorXd` per operator, evaluating
+
+$$
+\mathbf{y} = 2.0\,\mathbf{a} + 3.0\,\mathbf{b} - \mathbf{c}
+$$
+
+triggers **3 heap allocations** and **4 separate memory passes**.
+
+`Eigen3` uses CRTP (Curiously Recurring Template Pattern) so `2.0 * a + 3.0 * b - c` performs zero arithmetic immediately and instead constructs a tiny **compile-time syntax tree** of type:
+
+`CwiseBinaryOp<difference_op, CwiseBinaryOp<sum_op, CwiseUnaryOp<...>, ...>, VectorXd>`
+
+That tree stores only **const references (`const T&`)** to `a`, `b`, and `c`. Only upon assignment to a concrete matrix `Eigen::VectorXd y = ...;` does Eigen emit a **single fused SIMD loop**:
+
+```cpp
+for (Eigen::Index i = 0; i < n; i += 4) {  // AVX2 packs 4 doubles per instruction
+  y_pkt[i] = 2.0 * a[i] + 3.0 * b[i] - c[i];
+}
+```
+
+Conceptually, this mirrors `jax.jit` fusing elementwise ops in `ApexPINN`—except it occurs purely through C++ templates at compile time, creating our first classic silent killer.
+</div>
+</details>
+
+### 2.3 The Three Classic Silent Killers
+
+#### Silent Killer #1: `auto` Expression-Template Dangling Reference
+
+```cpp
+// BUG: `auto` captures a lazy CwiseBinaryOp holding a reference to a temporary Vector3d!
+Eigen::Matrix3d R = Eigen::Matrix3d::Identity();
+Eigen::Vector3d p(1.0, 2.0, 3.0);
+Eigen::Vector3d t(0.5, 0.0, 0.0);
+auto expr = (R * p) + t;        // Temporary (R * p) dies at the semicolon!
+double x = expr.x();            // UB: reading freed stack memory -> silent garbage!
+
+// FIX: Always materialize Eigen arithmetic into an explicit concrete type
+const Eigen::Vector3d world_p = R * p + t;
+```
+
+**Engineering rule**: Never use `auto` to capture an Eigen arithmetic expression. Always name the concrete matrix/vector type (`Eigen::Vector3d`, `Eigen::Matrix2d`, etc.).
+
+#### Silent Killer #2: Matrix Aliasing Corruption
+
+```cpp
+// BUG 1: Overwriting elements before reading their symmetric counterparts
+Eigen::Matrix3d H;
+H = H.transpose();              // Debug aborts; Release (-O3) silently corrupts H!
+
+// FIX 1:
+H.transposeInPlace();
+
+// BUG 2: Adding .noalias() when LHS and RHS share memory
+Eigen::MatrixXd A = compute_matrix();
+A.noalias() = A * A;            // Silent corruption: row 0 overwritten before row 1 finishes!
+
+// FIX 2:
+A = (A * A).eval();             // Force temporary evaluation when aliasing exists
+// Use .noalias() ONLY when LHS and all RHS buffers are strictly disjoint:
+C.noalias() = A * B;
+```
+
+#### Silent Killer #3: Hidden Heap Allocations in 500 Hz Control Loops
+
+Inside a soft real-time Linux / ROS 2 loop, a single `malloc` or `free` can stall on allocator locks or page faults, stretching a `0.3 ms` tick to `15 ms` and blowing past a `2 ms` (500 Hz) deadline. Worse, hidden allocations are invisible to casual code review:
+
+- Omitting `.noalias()` on `out_pts = R * local_pts;` lets Eigen conservatively allocate a temporary `Matrix2Xd`.
+- Passing a mismatched preallocated output matrix triggers a silent `.resize()` reallocation.
+- Calling `std::vector::push_back()` without prior `.reserve()` reallocates and copies the entire buffer.
+- Returning dynamic `Eigen::MatrixXd` by value across functions.
+
+**Deterministic trap**: Define **`#define EIGEN_RUNTIME_NO_MALLOC`** *before* `#include <Eigen/Core>` in your test executable, then bracket real-time sections with:
+
+```cpp
+#define EIGEN_RUNTIME_NO_MALLOC
+#include <Eigen/Core>
+
+void realtime_step(const Eigen::Matrix2d& R,
+                   const Eigen::Vector2d& t,
+                   const Eigen::Ref<const Eigen::Matrix2Xd>& local_pts,
+                   Eigen::Ref<Eigen::Matrix2Xd> out_world_pts) {
+  Eigen::internal::set_is_malloc_allowed(false);  // Aborts immediately on ANY Eigen malloc!
+  out_world_pts.noalias() = R * local_pts;
+  out_world_pts.colwise() += t;
+  Eigen::internal::set_is_malloc_allowed(true);
+}
+```
+
+This exact guard is wired into Stage P4 homework **`HW4`** (`homework/hw4_p4_cpp_eigen_racing/CMakeLists.txt` and `tests/test_hw4_main.cpp`).
+
+---
+
+## 3. Real Code Walkthrough: PRBonn `kinematic-icp` (C++17 + `Eigen3` + `CMake`) {#sec-prbonn-walkthrough}
+
+Reading clean production code from top robotics labs accelerates fluency faster than memorizing textbook syntax. The local repository `resources/repos/kinematic-icp/` contains Bonn University's **Kinematic-ICP** (2024, Tiziano Guadagnino, Benedikt Mersch, Ignacio Vizzo, Cyrill Stachniss). Let's inspect real excerpts from four files.
+
+### 3.1 `CMakeLists.txt` and Strict Compiler Defenses
+
+From `resources/repos/kinematic-icp/cpp/kinematic_icp/CMakeLists.txt` (lines 23–59):
+
+```cmake
+cmake_minimum_required(VERSION 3.16...3.26)
+project(kinematic_icp_cpp VERSION 0.1.1 LANGUAGES CXX)
+
+option(USE_SYSTEM_EIGEN3 "Use system pre-installed Eigen" ON)
+option(USE_SYSTEM_SOPHUS "Use system pre-installed Sophus" ON)
+...
+find_package(Eigen3 QUIET NO_MODULE)
+find_package(Sophus QUIET NO_MODULE)
+find_package(TBB QUIET NO_MODULE)
+
+set(CMAKE_BUILD_TYPE Release)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+include(cmake/CompilerOptions.cmake)
+
+add_subdirectory(correspondence_threshold)
+add_subdirectory(registration)
+add_subdirectory(pipeline)
+```
+
+From `resources/repos/kinematic-icp/cpp/kinematic_icp/cmake/CompilerOptions.cmake` (lines 24–52):
+
+```cmake
+function(set_global_target_properties target)
+  target_compile_features(${target} PUBLIC cxx_std_17)
+  ...
+  target_compile_options(
+    ${target}
+    PRIVATE ...
+            # GNU
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wall>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wextra>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wcast-align>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wcast-qual>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wconversion>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wdisabled-optimization>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Woverloaded-virtual>)
+  ...
+  target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                             PUBLIC $<BUILD_INTERFACE:${INCLUDE_DIRS}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+endfunction()
+```
+
+Three details stand out immediately:
+1. **`-Wcast-align`** flags unsafe pointer casts that can break SIMD alignment assumptions.
+2. **`-Wconversion`** catches silent narrowing (e.g., `double` truncated to `int` or `float`); Clang builds even add `-Werror`.
+3. **`CMAKE_EXPORT_COMPILE_COMMANDS ON`** emits `compile_commands.json` so `clangd` provides `rust-analyzer`-grade go-to-definition and diagnostics.
+
+### 3.2 `KinematicICP.hpp`: Value Semantics and Zero Raw Pointers
+
+From `resources/repos/kinematic-icp/cpp/kinematic_icp/pipeline/KinematicICP.hpp` (lines 38–109, condensed):
+
+```cpp
+struct Config {
+    double max_range = 100.0;
+    double min_range = 0.0;
+    double voxel_size = 1.0;
+    unsigned int max_points_per_voxel = 20;
+    constexpr double map_resolution() const { return voxel_size / std::sqrt(max_points_per_voxel); }
+    ...
+};
+
+class KinematicICP {
+public:
+    using Vector3dVector = std::vector<Eigen::Vector3d>;
+    explicit KinematicICP(const Config &config)
+        : registration_(...), correspondence_threshold_(...),
+          config_(config), preprocessor_(...), local_map_(...) {}
+
+    Vector3dVectorTuple RegisterFrame(const std::vector<Eigen::Vector3d> &frame,
+                                      const std::vector<double> &timestamps,
+                                      const Sophus::SE3d &lidar_to_base,
+                                      const Sophus::SE3d &relative_odometry);
+    const Sophus::SE3d &pose() const { return last_pose_; }
+    Sophus::SE3d &pose() { return last_pose_; }
+protected:
+    Sophus::SE3d last_pose_;
+    KinematicRegistration registration_;
+    CorrespondenceThreshold correspondence_threshold_;
+    Config config_;
+    kiss_icp::Preprocessor preprocessor_;
+    kiss_icp::VoxelHashMap local_map_;
+};
+```
+
+Not a single `new`, `delete`, or raw owning pointer appears anywhere in the header. Every large input is borrowed via `const T&`, `Config` uses default member initializers plus a `constexpr` helper, and `KinematicICP` follows the Rule of Zero cleanly.
+
+### 3.3 `Registration.cpp`: Structured Bindings, Explicit Materialization, and `tbb::parallel_reduce`
+
+From `resources/repos/kinematic-icp/cpp/kinematic_icp/registration/Registration.cpp` (lines 42–118, excerpt):
+
+```cpp
+using LinearSystem = std::pair<Eigen::Matrix2d, Eigen::Vector2d>;
+using Correspondences = tbb::concurrent_vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>>;
+...
+Correspondences correspondences;
+correspondences.reserve(points.size());  // Preallocate once before parallel_for!
+...
+auto compute_jacobian_and_residual = [&](const auto &correspondence) {
+    const auto &[source, target] = correspondence;
+    // Explicit concrete type avoids auto expression-template dangling ref!
+    const Eigen::Vector3d residual = current_estimate * source - target;
+    Eigen::Matrix<double, 3, 2> J;
+    J.col(0) = current_estimate.so3() * Eigen::Vector3d::UnitX();
+    J.col(1) = current_estimate.so3() * Eigen::Vector3d(-source.y(), source.x(), 0.0);
+    return std::make_tuple(J, residual);
+};
+```
+
+Look closely at line 88: `const Eigen::Vector3d residual = current_estimate * source - target;`. Replacing `const Eigen::Vector3d` with `auto` would store a dangling expression inside `std::make_tuple(J, residual)` when returned to the caller! Every explicit type annotation in top-tier robotics code reflects hard-won experience.
+
+---
+
+## 4. Live Compiled Benchmark: 3,000-Particle × 360-Ray ESDF Likelihood Field {#sec-cpp-benchmark}
+
+Rather than repeating vague "C++ is 100× faster than Python" slogans, let's measure **end-to-end single-frame tail latency (P50 / P95 / P99 / Max)**—exactly in the spirit of `RustForge-RL`—by compiling a real C++17/`Eigen3` binary with **`g++ -std=c++17 -O3 -march=native -DEIGEN_RUNTIME_NO_MALLOC`** *during the rendering of this page*.
+
+Workload per frame: **$M = 3{,}000$ particles × $K = 360$ LiDAR beams = 1,080,000 rigid-body projections and grid lookups** on a `10 m × 10 m` (`200 × 200`, `0.05 m/cell`) indoor room ESDF:
+
+1. **Pure Python** — measured on a 150-particle × 360-beam slice and scaled linearly by $O(M \cdot K)$ to 3,000×360 (explicitly labeled as extrapolated).
+2. **Vectorized NumPy** — full 3,000×360 across 40 timed frames (watch the allocation/GC tail jitter from temporary 8.6 MB arrays!).
+3. **C++17 `Eigen3 -O3` Direct `exp/log` (Zero-Malloc)** — full 3,000×360 across 60 frames; proves that *switching languages alone* still leaves you bound by 1.08M scalar `libm` transcendental calls!
+4. **C++17 `Eigen3 -O3 -march=native` Prebaked Log-Likelihood Grid (Zero-Malloc)** — the real production trick used in Nav2 AMCL: because the static map ESDF is invariant during localization, prebake $\log(z_{\text{hit}} e^{-d^2/(2\sigma^2)} + z_{\text{rand}})$ once into a `float` grid, turning every beam update into a multiply-add and table lookup under `EIGEN_RUNTIME_NO_MALLOC`!
+5. **Memory-Layout Microbenchmark** — same `2048 × 2048` column-major matrix summed column-by-column (`stride = 1`) versus row-by-row (`stride = 2048`).
+
+```{python}
+#| label: fig-cpp-bench-latency
+#| fig-cap: "Figure 7.1: Live single-frame latency benchmark on a 3,000-particle × 360-ray (1.08M projections/frame) ESDF likelihood kernel. Left: log-scale frame-time histogram. Right: P50 vs P99 tail latency and speedup over Pure Python. Both C++17 variants are compiled live with g++ -O3 and verified under EIGEN_RUNTIME_NO_MALLOC."
+#| fig-width: 11.2
+#| fig-height: 4.7
+
+import math
+import pathlib
+import subprocess
+import time
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.ndimage import distance_transform_edt
+from robotics_lab.plot_style import apply_style, PALETTE
+
+apply_style(font_size=10.0)
+
+bench_dir = pathlib.Path("/tmp/ch07_bench")
+bench_dir.mkdir(parents=True, exist_ok=True)
+
+# 1. Construct a 10m x 10m indoor occupancy map with pillars & partition wall
+H, W = 200, 200
+res = 0.05
+occ = np.zeros((H, W), dtype=np.uint8)
+occ[0, :] = occ[-1, :] = occ[:, 0] = occ[:, -1] = 1
+occ[55:80, 55:75] = 1
+occ[120:145, 110:132] = 1
+occ[38:102, 145:156] = 1
+esdf = distance_transform_edt(1 - occ).astype(np.float64) * res
+
+rng = np.random.default_rng(2026)
+M, K = 3000, 360
+particles = np.column_stack([
+    rng.uniform(1.0, 9.0, M),
+    rng.uniform(1.0, 9.0, M),
+    rng.uniform(-np.pi, np.pi, M),
+])
+angles = np.linspace(-np.pi, np.pi, K, endpoint=False)
+ranges = np.clip(2.2 + 0.6 * np.sin(3 * angles) + 0.3 * np.cos(7 * angles), 0.3, 6.0)
+local_x = ranges * np.cos(angles)
+local_y = ranges * np.sin(angles)
+
+inv_res = 1.0 / res
+sigma_hit = 0.15
+inv_2sig2 = -0.5 / (sigma_hit * sigma_hit)
+z_hit, z_rand = 0.85, 0.025
+
+# Serialize binary payload for C++17 executable
+bin_path = bench_dir / "scene.bin"
+with open(bin_path, "wb") as f:
+    f.write(np.array([H, W, M, K], dtype=np.int32).tobytes())
+    f.write(np.array([res], dtype=np.float64).tobytes())
+    f.write(np.ascontiguousarray(esdf, dtype=np.float64).tobytes())
+    f.write(np.ascontiguousarray(particles, dtype=np.float64).tobytes())
+    f.write(np.ascontiguousarray(local_x, dtype=np.float64).tobytes())
+    f.write(np.ascontiguousarray(local_y, dtype=np.float64).tobytes())
+
+# 2. Pure Python (measured on 150 particles x 360 beams, linearly extrapolated to 3000 x 360)
+esdf_list = esdf.ravel().tolist()
+lx_list = local_x.tolist()
+ly_list = local_y.tolist()
+px_sub = particles[:150, 0].tolist()
+py_sub = particles[:150, 1].tolist()
+pth_sub = particles[:150, 2].tolist()
+py_lat = []
+for _ in range(5):
+    t0 = time.perf_counter()
+    for i in range(150):
+        px_i, py_i, th_i = px_sub[i], py_sub[i], pth_sub[i]
+        c_i, s_i = math.cos(th_i), math.sin(th_i)
+        acc = 0.0
+        for j in range(K):
+            wx = px_i + c_i * lx_list[j] - s_i * ly_list[j]
+            wy = py_i + s_i * lx_list[j] + c_i * ly_list[j]
+            gx = int(wx * inv_res)
+            gy = int(wy * inv_res)
+            d = esdf_list[gy * W + gx] if (0 <= gx < W and 0 <= gy < H) else 2.0
+            acc += math.log(z_hit * math.exp(d * d * inv_2sig2) + z_rand)
+    py_lat.append((time.perf_counter() - t0) * 1000.0 * (M / 150.0))
+py_lat = np.array(py_lat)
+
+# 3. Vectorized NumPy (full 3000 x 360, 40 frames after warmup)
+def numpy_step():
+    c = np.cos(particles[:, 2])[:, None]
+    s = np.sin(particles[:, 2])[:, None]
+    wx = particles[:, 0:1] + c * local_x[None, :] - s * local_y[None, :]
+    wy = particles[:, 1:2] + s * local_x[None, :] + c * local_y[None, :]
+    gx = (wx * inv_res).astype(np.int32)
+    gy = (wy * inv_res).astype(np.int32)
+    valid = (gx >= 0) & (gx < W) & (gy >= 0) & (gy < H)
+    d = np.where(valid, esdf[np.clip(gy, 0, H - 1), np.clip(gx, 0, W - 1)], 2.0)
+    return np.log(z_hit * np.exp(d * d * inv_2sig2) + z_rand).sum(axis=1)
+
+for _ in range(3):
+    _ = numpy_step()
+np_lat = []
+for _ in range(40):
+    t0 = time.perf_counter()
+    _ = numpy_step()
+    np_lat.append((time.perf_counter() - t0) * 1000.0)
+np_lat = np.array(np_lat)
+
+# 4. Live-compiled C++17 Eigen3 (-O3 -march=native -DEIGEN_RUNTIME_NO_MALLOC)
+cpp_src = r'''
+#define EIGEN_RUNTIME_NO_MALLOC
+#include <Eigen/Core>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+
+int main(int argc, char** argv) {
+  std::ifstream in(argv[1], std::ios::binary);
+  int32_t hdr[4];
+  in.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+  const int H = hdr[0], W = hdr[1], M = hdr[2], K = hdr[3];
+  double res = 0.0;
+  in.read(reinterpret_cast<char*>(&res), sizeof(res));
+
+  Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> esdf(H, W);
+  in.read(reinterpret_cast<char*>(esdf.data()), H * W * sizeof(double));
+  Eigen::Matrix<double, Eigen::Dynamic, 3, Eigen::RowMajor> particles_rm(M, 3);
+  in.read(reinterpret_cast<char*>(particles_rm.data()), M * 3 * sizeof(double));
+  Eigen::VectorXd lx(K), ly(K);
+  in.read(reinterpret_cast<char*>(lx.data()), K * sizeof(double));
+  in.read(reinterpret_cast<char*>(ly.data()), K * sizeof(double));
+
+  Eigen::VectorXd px = particles_rm.col(0);
+  Eigen::VectorXd py = particles_rm.col(1);
+  Eigen::VectorXd pth = particles_rm.col(2);
+  Eigen::Matrix<double, 2, Eigen::Dynamic> local_pts(2, K);
+  local_pts.row(0) = lx.transpose();
+  local_pts.row(1) = ly.transpose();
+  Eigen::Matrix<double, 2, Eigen::Dynamic> world_pts(2, K);
+  Eigen::VectorXd ll_out(M);
+
+  const double inv_res = 1.0 / res;
+  const double inv_2sig2 = -0.5 / (0.15 * 0.15);
+  const double z_hit = 0.85, z_rand = 0.025;
+  const double* esdf_ptr = esdf.data();
+
+  // Prebake static log-likelihood grid (exact AMCL production optimization)
+  Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> ll_grid(H, W);
+  for (int y = 0; y < H; ++y)
+    for (int x = 0; x < W; ++x) {
+      double d = esdf(y, x);
+      ll_grid(y, x) = static_cast<float>(std::log(z_hit * std::exp(d * d * inv_2sig2) + z_rand));
+    }
+  const float oob_ll = static_cast<float>(std::log(z_hit * std::exp(4.0 * inv_2sig2) + z_rand));
+  const float* ll_ptr = ll_grid.data();
+  Eigen::Matrix<float, 2, Eigen::Dynamic> local_pts_f = local_pts.cast<float>();
+  Eigen::VectorXf pxf = px.cast<float>(), pyf = py.cast<float>(), pthf = pth.cast<float>();
+  const float inv_res_f = static_cast<float>(inv_res);
+  Eigen::VectorXf ll_baked_out(M);
+
+  // Strict real-time zero-malloc trap
+  Eigen::internal::set_is_malloc_allowed(false);
+  volatile double sink = 0.0;
+
+  // Warmup
+  for (int w = 0; w < 5; ++w) {
+    for (int i = 0; i < M; ++i) {
+      Eigen::Matrix2d R;
+      double c = std::cos(pth[i]), s = std::sin(pth[i]);
+      R << c, -s, s, c;
+      world_pts.noalias() = R * local_pts;
+      world_pts.colwise() += Eigen::Vector2d(px[i], py[i]);
+      double acc = 0.0;
+      for (int j = 0; j < K; ++j) {
+        int gx = static_cast<int>(world_pts(0, j) * inv_res);
+        int gy = static_cast<int>(world_pts(1, j) * inv_res);
+        double d = (static_cast<unsigned>(gx) < static_cast<unsigned>(W) &&
+                    static_cast<unsigned>(gy) < static_cast<unsigned>(H))
+                       ? esdf_ptr[gy * W + gx] : 2.0;
+        acc += std::log(z_hit * std::exp(d * d * inv_2sig2) + z_rand);
+      }
+      ll_out[i] = acc;
+    }
+    sink += ll_out[0];
+  }
+
+  // (A) C++17 Eigen3 direct exp/log, zero-malloc (60 frames)
+  std::cout << "CPP_DIRECT";
+  for (int f = 0; f < 60; ++f) {
+    auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < M; ++i) {
+      Eigen::Matrix2d R;
+      double c = std::cos(pth[i]), s = std::sin(pth[i]);
+      R << c, -s, s, c;
+      world_pts.noalias() = R * local_pts;
+      world_pts.colwise() += Eigen::Vector2d(px[i], py[i]);
+      double acc = 0.0;
+      for (int j = 0; j < K; ++j) {
+        int gx = static_cast<int>(world_pts(0, j) * inv_res);
+        int gy = static_cast<int>(world_pts(1, j) * inv_res);
+        double d = (static_cast<unsigned>(gx) < static_cast<unsigned>(W) &&
+                    static_cast<unsigned>(gy) < static_cast<unsigned>(H))
+                       ? esdf_ptr[gy * W + gx] : 2.0;
+        acc += std::log(z_hit * std::exp(d * d * inv_2sig2) + z_rand);
+      }
+      ll_out[i] = acc;
+    }
+    auto t1 = std::chrono::steady_clock::now();
+    sink += ll_out[f % M];
+    std::cout << " " << std::chrono::duration<double, std::milli>(t1 - t0).count();
+  }
+  std::cout << "\n";
+
+  // (B) C++17 Eigen3 prebaked log-likelihood grid, zero-malloc (60 frames)
+  std::cout << "CPP_BAKED";
+  for (int f = 0; f < 60; ++f) {
+    auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < M; ++i) {
+      float c = std::cos(pthf[i]) * inv_res_f;
+      float s = std::sin(pthf[i]) * inv_res_f;
+      float x0 = pxf[i] * inv_res_f;
+      float y0 = pyf[i] * inv_res_f;
+      float acc = 0.0f;
+      for (int j = 0; j < K; ++j) {
+        float lxj = local_pts_f(0, j), lyj = local_pts_f(1, j);
+        int gx = static_cast<int>(x0 + c * lxj - s * lyj);
+        int gy = static_cast<int>(y0 + s * lxj + c * lyj);
+        acc += (static_cast<unsigned>(gx) < static_cast<unsigned>(W) &&
+                static_cast<unsigned>(gy) < static_cast<unsigned>(H))
+                   ? ll_ptr[gy * W + gx] : oob_ll;
+      }
+      ll_baked_out[i] = acc;
+    }
+    auto t1 = std::chrono::steady_clock::now();
+    sink += ll_baked_out[f % M];
+    std::cout << " " << std::chrono::duration<double, std::milli>(t1 - t0).count();
+  }
+  std::cout << "\n";
+
+  double max_rel = 0.0;
+  for (int i = 0; i < M; ++i) {
+    double denom = std::max(1.0, std::abs(ll_out[i]));
+    max_rel = std::max(max_rel, std::abs(ll_out[i] - ll_baked_out[i]) / denom);
+  }
+  Eigen::internal::set_is_malloc_allowed(true);
+
+  // (C) Memory-layout cache microbenchmark on 2048x2048 ColMajor matrix
+  Eigen::MatrixXd big = Eigen::MatrixXd::Random(2048, 2048);
+  double t_col_ms = 0.0, t_row_ms = 0.0;
+  for (int rep = 0; rep < 6; ++rep) {
+    auto t0 = std::chrono::steady_clock::now();
+    double s1 = 0.0;
+    for (int j = 0; j < 2048; ++j)
+      for (int i = 0; i < 2048; ++i)
+        s1 += big(i, j);
+    auto t1 = std::chrono::steady_clock::now();
+    double s2 = 0.0;
+    for (int i = 0; i < 2048; ++i)
+      for (int j = 0; j < 2048; ++j)
+        s2 += big(i, j);
+    auto t2 = std::chrono::steady_clock::now();
+    if (rep >= 1) {
+      t_col_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
+      t_row_ms += std::chrono::duration<double, std::milli>(t2 - t1).count();
+    }
+    sink += s1 + s2;
+  }
+  std::cout << "LAYOUT " << (t_col_ms / 5.0) << " " << (t_row_ms / 5.0)
+            << " MAX_REL_ERR " << max_rel << " SINK " << sink << "\n";
+  return 0;
+}
+'''
+cpp_path = bench_dir / "esdf_bench.cpp"
+exe_path = bench_dir / "esdf_bench"
+cpp_path.write_text(cpp_src)
+subprocess.run(
+    ["g++", "-std=c++17", "-O3", "-march=native", "-I/usr/include/eigen3", str(cpp_path), "-o", str(exe_path)],
+    check=True,
+)
+out_txt = subprocess.check_output([str(exe_path), str(bin_path)], text=True)
+
+cpp_direct = cpp_baked = None
+layout_col = layout_row = max_rel_err = 0.0
+for line in out_txt.strip().splitlines():
+    toks = line.split()
+    if toks[0] == "CPP_DIRECT":
+        cpp_direct = np.array([float(x) for x in toks[1:]])
+    elif toks[0] == "CPP_BAKED":
+        cpp_baked = np.array([float(x) for x in toks[1:]])
+    elif toks[0] == "LAYOUT":
+        layout_col, layout_row, max_rel_err = float(toks[1]), float(toks[2]), float(toks[4])
+
+py_p50 = float(np.median(py_lat))
+np_stats = np.percentile(np_lat, [50, 95, 99, 100])
+cd_stats = np.percentile(cpp_direct, [50, 95, 99, 100])
+cb_stats = np.percentile(cpp_baked, [50, 95, 99, 100])
+print(f"[Measured] Pure Python (150->3000 linear extrap) P50={py_p50:.1f} ms")
+print(f"[Measured] Vectorized NumPy (3000x360)          P50={np_stats[0]:.2f} | P95={np_stats[1]:.2f} | P99={np_stats[2]:.2f} | Max={np_stats[3]:.2f} ms")
+print(f"[Measured] C++17 Eigen3 direct exp/log          P50={cd_stats[0]:.2f} | P95={cd_stats[1]:.2f} | P99={cd_stats[2]:.2f} | Max={cd_stats[3]:.2f} ms")
+print(f"[Measured] C++17 Eigen3 prebaked zero-malloc    P50={cb_stats[0]:.2f} | P95={cb_stats[1]:.2f} | P99={cb_stats[2]:.2f} | Max={cb_stats[3]:.2f} ms (max_rel_err={max_rel_err:.2e})")
+print(f"[Measured] 2048x2048 ColMajor sum: col-walk={layout_col:.2f} ms vs row-walk={layout_row:.2f} ms ({layout_row/layout_col:.2f}x slower)")
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.7), gridspec_kw={"width_ratios": [1.15, 1.0]})
+
+bins = np.logspace(np.log10(2.0), np.log10(max(py_lat.max() * 1.15, 3000.0)), 38)
+ax1.hist(cpp_baked, bins=bins, color=PALETTE["teal"], alpha=0.82, label=f"C++17 prebaked zero-malloc (P50={cb_stats[0]:.1f} ms)")
+ax1.hist(cpp_direct, bins=bins, color=PALETTE["blue"], alpha=0.72, label=f"C++17 direct exp/log (P50={cd_stats[0]:.1f} ms)")
+ax1.hist(np_lat, bins=bins, color=PALETTE["orange"], alpha=0.72, label=f"NumPy vectorized (P50={np_stats[0]:.1f} ms)")
+ax1.axvline(py_p50, color=PALETTE["red"], linestyle="--", linewidth=2.2, label=f"Pure Python extrap ({py_p50:.0f} ms)")
+ax1.set_xscale("log")
+ax1.set_xlabel("Single-frame latency (ms, log scale)")
+ax1.set_ylabel("Frame count")
+ax1.set_title("Frame Latency Distribution & Tail Jitter")
+ax1.legend(fontsize=8.2, loc="upper left")
+
+labels = ["Pure Python\n(linear extrap)", "NumPy\nvectorized", "C++17\ndirect exp/log", "C++17\nprebaked + 0-alloc"]
+p50s = [py_p50, np_stats[0], cd_stats[0], cb_stats[0]]
+p99s = [float(np.percentile(py_lat, 99)), np_stats[2], cd_stats[2], cb_stats[2]]
+x = np.arange(len(labels))
+w = 0.34
+ax2.bar(x - w / 2, p50s, width=w, color=PALETTE["blue"], alpha=0.88, label="P50 median")
+ax2.bar(x + w / 2, p99s, width=w, color=PALETTE["red"], alpha=0.82, label="P99 tail")
+ax2.set_yscale("log")
+ax2.set_xticks(x)
+ax2.set_xticklabels(labels, fontsize=8.6)
+ax2.set_ylabel("Latency (ms, log scale)")
+ax2.set_title("P50 vs P99 Latency (Speedup vs Pure Python)")
+ax2.legend(fontsize=8.4, loc="upper right")
+ax2.set_ylim(1.0, max(p99s) * 4.5)
+
+for i, (v50, v99) in enumerate(zip(p50s, p99s)):
+    sp = py_p50 / v50
+    tag = "1x" if i == 0 else f"{sp:.0f}x"
+    ax2.text(i, max(v50, v99) * 1.24, f"{v50:.1f} ms\n({tag})", ha="center", va="bottom", fontsize=8.1, fontweight="bold", color=PALETTE["dark"])
+
+fig.tight_layout()
+plt.show()
+```
+
+Study the subtle, authentic engineering lesson in Figure 7.1:
+- Moving from **Pure Python** to **NumPy** cuts median runtime by ~35–50×, yet NumPy repeatedly allocates and frees multiple ~8.6 MB temporary `(3000, 360)` arrays per frame, producing noticeable frame-time variability (~62–67 ms in the reference run, and often higher under GC/allocator pressure).
+- Moving from **NumPy** to **C++17 direct `exp/log`** cuts median latency roughly in half (~30 ms) without hitting the 100 Hz target—because 1.08M scalar `std::exp`/`std::log` evaluations still dominate CPU cycles. **Switching languages alone never eliminates redundant math.**
+- Prebaking the static log-likelihood field (**Nav2 AMCL's production optimization**, max relative error $< 10^{-5}$ against exact `double` evaluation!) + zero-malloc C++17 cuts median frame time down to **~3–4 ms** (over **500–720× faster than Pure Python** and **~15–20× faster than NumPy**, with tight ~3.3 ms P99 tail!).
+
+### 4.1 Real-Time Frame Budgets & Memory-Layout Cache Locality
+
+Always evaluate optimization choices against an explicit **real-time frame budget**, never arbitrary benchmark vanity numbers. Figure 7.2 maps the live measured latencies directly onto standard robotics frequencies (30 Hz, 100 Hz, 500 Hz) alongside the live `2048 × 2048` column-major cache-locality microbenchmark:
+
+```{python}
+#| label: fig-realtime-budget-cache
+#| fig-cap: "Figure 7.2: Left — live single-frame P50 and max tail latency against 30 Hz (33.3 ms), 100 Hz (10 ms), and 500 Hz (2 ms) real-time frame budgets. Right — exact same 2048×2048 Eigen ColMajor matrix traversed along columns (stride 1) vs rows (stride 2048)."
+#| fig-width: 11.2
+#| fig-height: 4.5
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.5), gridspec_kw={"width_ratios": [1.3, 0.9]})
+
+names = ["C++17 prebaked\n(zero-malloc)", "C++17 direct\nexp/log", "NumPy\nvectorized"]
+p50_bar = [cb_stats[0], cd_stats[0], np_stats[0]]
+tail_add = [cb_stats[3] - cb_stats[0], cd_stats[3] - cd_stats[0], np_stats[3] - np_stats[0]]
+y_pos = np.arange(len(names))
+
+ax1.barh(y_pos, p50_bar, color=[PALETTE["teal"], PALETTE["blue"], PALETTE["orange"]], height=0.52, alpha=0.9, label="P50 baseline")
+ax1.barh(y_pos, tail_add, left=p50_bar, color=PALETTE["red"], height=0.52, alpha=0.72, label="Max - P50 tail jitter")
+
+for budget_ms, label_txt, col in [
+    (2.0, "500 Hz ctrl\n(2.0 ms)", PALETTE["purple"]),
+    (10.0, "100 Hz loc\n(10.0 ms)", PALETTE["green"]),
+    (33.3, "30 Hz LiDAR\n(33.3 ms)", PALETTE["slate"]),
+]:
+    ax1.axvline(budget_ms, color=col, linestyle="--", linewidth=1.8)
+    ax1.text(budget_ms, 2.52, label_txt, ha="center", va="bottom", fontsize=7.8, color=col, fontweight="bold")
+
+for idx, (base, extra) in enumerate(zip(p50_bar, tail_add)):
+    total = base + extra
+    ax1.text(total + 1.2, idx, f"Max={total:.1f} ms", va="center", fontsize=8.3, color=PALETTE["dark"])
+
+ax1.set_yticks(y_pos)
+ax1.set_yticklabels(names, fontsize=9.1)
+ax1.set_xlabel("Single-frame latency (ms, linear scale)")
+ax1.set_title("Real-Time Budget Check (3,000 x 360 Particle Filter)")
+ax1.set_xlim(0, max(np_stats[3] * 1.26, 95.0))
+ax1.set_ylim(-0.55, 2.94)
+ax1.legend(loc="lower right", fontsize=8.3)
+
+layout_labels = ["Column-major walk\n(Stride = 1, cache hit)", "Row-major walk\n(Stride = 2048, cache miss)"]
+layout_vals = [layout_col, layout_row]
+bars = ax2.bar(layout_labels, layout_vals, color=[PALETTE["teal"], PALETTE["red"]], width=0.5, alpha=0.88)
+ratio = layout_row / max(layout_col, 1e-6)
+for b, v in zip(bars, layout_vals):
+    ax2.text(b.get_x() + b.get_width() / 2, v + layout_row * 0.03, f"{v:.2f} ms", ha="center", va="bottom", fontsize=9.0, fontweight="bold")
+ax2.annotate(
+    f"{ratio:.1f}x slower\n(identical memory,\nzero algorithm change!)",
+    xy=(1, layout_row * 0.62), xytext=(0.08, layout_row * 0.72),
+    arrowprops=dict(arrowstyle="->", color=PALETTE["dark"], lw=1.4),
+    fontsize=8.4, fontweight="bold", color=PALETTE["red"],
+    bbox=dict(boxstyle="round,pad=0.35", facecolor="#fef2f2", edgecolor=PALETTE["red"], lw=0.9),
+)
+ax2.set_ylabel("Summation time (ms)")
+ax2.set_title("Eigen ColMajor Cache-Locality Measurement")
+ax2.set_ylim(0, layout_row * 1.24)
+
+fig.tight_layout()
+plt.show()
+```
+
+How do you push this kernel past **500 Hz (2.0 ms)**? Add 3–4 worker threads via `tbb::parallel_for` (matching PRBonn `Registration.cpp` line 69) or enable **KLD-adaptive particle count** to shrink $M$ from 3,000 down to 300 once converged (**~0.4 ms/frame** on one thread!).
+
+---
+
+## 5. Interactive Lab: C++17 / `Eigen3` Bug-Hunt Inspector {#sec-cpp-bughunt}
+
+Inspect four realistic robotics C++17 / `Eigen3` snippets below. Switch tabs, **click the exact line hiding the silent killer**, and examine the diagnostic explanation, safe patch, and live memory-layout diagram (automatically synced to light/dark theme):
+
+```{=html}
+<div class="interactive-lab" id="cpp-bughunt-lab">
+  <div class="interactive-lab-title">
+    <span>C++17 / Eigen3 Silent-Killer Bug-Hunt Inspector</span>
+    <span style="font-size:0.8rem;color:var(--text-muted);" id="bh-score">Bugs caught: 0 / 4</span>
+  </div>
+  <div class="interactive-lab-desc">
+    Switch between the four classic failure modes and <strong>click the offending line of code</strong> to inspect root cause, fix, and memory diagram.
+  </div>
+  <div class="lab-controls" id="bh-tabs">
+    <button type="button" data-case="0">1. auto dangling ref</button>
+    <button type="button" data-case="1" class="lab-btn-secondary">2. Matrix aliasing</button>
+    <button type="button" data-case="2" class="lab-btn-secondary">3. Hidden malloc</button>
+    <button type="button" data-case="3" class="lab-btn-secondary">4. Unaligned Map</button>
+  </div>
+  <div class="bug-card">
+    <div style="font-size:0.86rem;font-weight:600;margin-bottom:0.45rem;color:var(--text-main);" id="bh-prompt"></div>
+    <div id="bh-code-lines" style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:0.82rem;line-height:1.6;"></div>
+  </div>
+  <div id="bh-feedback" class="quiz-feedback" aria-live="polite"></div>
+  <div class="lab-canvas-wrap" style="margin-top:0.65rem;">
+    <canvas id="bh-canvas" width="840" height="215"></canvas>
+  </div>
+</div>
+
+<script>
+(() => {
+  const cases = [
+    {
+      title: "Case 1: Expression-template dangling reference in SE(3) point transform",
+      prompt: "This compiles cleanly with g++, yet world_p evaluates to garbage at runtime. Which line hides the bug?",
+      lines: [
+        "Eigen::Matrix3d R = pose.rotation();",
+        "Eigen::Vector3d t = pose.translation();",
+        "Eigen::Vector3d local_pt(1.4, -0.3, 0.2);",
+        "auto world_p = R * local_pt + t;",
+        "return world_p.x();"
+      ],
+      bugLine: 3,
+      fix: "const Eigen::Vector3d world_p = R * local_pt + t;",
+      explain: "Line 4 binds `auto` to a lazy `CwiseBinaryOp` expression storing a reference to the temporary `Vector3d` produced by `(R * local_pt)`. That temporary dies at the semicolon, so line 5 dereferences dead stack memory (UB).",
+      drawType: "dangling"
+    },
+    {
+      title: "Case 2: Matrix aliasing corruption from careless .noalias()",
+      prompt: "An engineer adds .noalias() for speed while updating Hessian matrix H in place. Which line silently corrupts H?",
+      lines: [
+        "Eigen::Matrix4d H = compute_hessian();",
+        "Eigen::Matrix4d W = Eigen::Matrix4d::Identity() * 0.5;",
+        "H.noalias() = H * W;",
+        "Eigen::Matrix4d S = H + H.transpose();",
+        "return S(0, 0);"
+      ],
+      bugLine: 2,
+      fix: "H = (H * W).eval();  // or write into a disjoint buffer: out.noalias() = H * W;",
+      explain: "Line 3 references `H` on both sides of the assignment (memory overlap). Forcing `.noalias()` disables Eigen's temporary buffer guard, overwriting row 0 before row 1 finishes reading the original values.",
+      drawType: "aliasing"
+    },
+    {
+      title: "Case 3: Hidden heap allocation inside a 500 Hz control tick",
+      prompt: "With EIGEN_RUNTIME_NO_MALLOC enabled and malloc disallowed, which line immediately aborts the process?",
+      lines: [
+        "Eigen::internal::set_is_malloc_allowed(false);",
+        "Eigen::Matrix2d R = Eigen::Rotation2Dd(yaw).toRotationMatrix();",
+        "Eigen::Vector2d t(x, y);",
+        "out_pts = R * local_pts;",
+        "out_pts.colwise() += t;"
+      ],
+      bugLine: 3,
+      fix: "out_pts.noalias() = R * local_pts;  // preallocated & disjoint destination eliminates temp Matrix2Xd",
+      explain: "On line 4 both `local_pts` and `out_pts` are dynamic `Matrix2Xd`. Without `.noalias()`, Eigen cannot prove disjointness and conservatively allocates a temporary heap matrix, tripping the runtime malloc trap.",
+      drawType: "malloc"
+    },
+    {
+      title: "Case 4: Unaligned raw UDP buffer cast into Eigen::Aligned32 Map",
+      prompt: "A UDP driver packs a 1-byte header followed by 4 doubles (32 bytes). Which line risks an instant SIGSEGV?",
+      lines: [
+        "alignas(1) uint8_t pkt[33] = {}; // 1-byte header + 32-byte payload",
+        "const double* raw = reinterpret_cast<const double*>(pkt + 1);",
+        "Eigen::Map<const Eigen::Vector4d, Eigen::Aligned32> vec(raw);",
+        "return vec.squaredNorm();",
+        "// Hint: Unaligned vs Aligned32 emits different AVX/SSE load instructions!"
+      ],
+      bugLine: 2,
+      fix: "Eigen::Map<const Eigen::Vector4d, Eigen::Unaligned> vec(raw); // or memcpy into aligned storage",
+      explain: "Line 3 promises the compiler that `raw` sits on a 32-byte boundary, enabling aligned SIMD loads (`vmovapd`). Because `pkt + 1` is misaligned, executing the load traps with a segmentation / general-protection fault.",
+      drawType: "align"
+    }
+  ];
+
+  const lab = document.getElementById("cpp-bughunt-lab");
+  if (!lab) return;
+  const tabs = lab.querySelectorAll("#bh-tabs button");
+  const promptEl = lab.querySelector("#bh-prompt");
+  const codeEl = lab.querySelector("#bh-code-lines");
+  const fbEl = lab.querySelector("#bh-feedback");
+  const scoreEl = lab.querySelector("#bh-score");
+  const canvas = lab.querySelector("#bh-canvas");
+  const ctx = canvas.getContext("2d");
+
+  let activeIdx = 0;
+  const solved = new Set();
+
+  function colors() {
+    const dark = document.body.classList.contains("quarto-dark");
+    return {
+      bg: dark ? "#0f172a" : "#ffffff",
+      card: dark ? "#1e293b" : "#f1f5f9",
+      text: dark ? "#f1f5f9" : "#0f172a",
+      muted: dark ? "#94a3b8" : "#475569",
+      blue: dark ? "#60a5fa" : "#2563eb",
+      red: dark ? "#f87171" : "#dc2626",
+      green: dark ? "#4ade80" : "#16a34a",
+      orange: dark ? "#fbbf24" : "#ea580c",
+      border: dark ? "#334155" : "#cbd5e1"
+    };
+  }
+
+  function drawDiagram(type) {
+    const c = colors();
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = c.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const box = (x, y, w, h, stroke, fill, title, sub) => {
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = c.text;
+      ctx.font = "bold 12.2px ui-monospace, monospace";
+      ctx.fillText(title, x + 12, y + 26);
+      ctx.fillStyle = c.muted;
+      ctx.font = "11.2px ui-sans-serif, system-ui, sans-serif";
+      if (sub) ctx.fillText(sub, x + 12, y + 48);
+    };
+
+    const arrow = (x1, y1, x2, y2, col, dashed) => {
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineWidth = 2.2;
+      if (dashed) ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - 9 * Math.cos(ang - 0.4), y2 - 9 * Math.sin(ang - 0.4));
+      ctx.lineTo(x2 - 9 * Math.cos(ang + 0.4), y2 - 9 * Math.sin(ang + 0.4));
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+
+    ctx.font = "bold 13px ui-sans-serif, system-ui, sans-serif";
+    if (type === "dangling") {
+      ctx.fillStyle = c.text;
+      ctx.fillText("Expression-Template Lifetime: Why `auto` Creates a Dangling Reference", 24, 28);
+      box(30, 56, 215, 68, c.blue, c.card, "auto world_p", "CwiseBinaryOp<..., const T&>");
+      box(315, 56, 225, 68, c.red, "rgba(220,38,38,0.12)", "Temporary (R * local_pt)", "Destroyed at semicolon!");
+      box(610, 56, 198, 68, c.green, "rgba(22,163,74,0.10)", "t (named variable)", "Still alive on stack");
+      arrow(245, 82, 315, 82, c.red, true);
+      arrow(245, 106, 610, 128, c.green, false);
+      ctx.fillStyle = c.red;
+      ctx.font = "bold 12px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("X Reading world_p.x() dereferences dead temporary stack memory -> garbage / UB", 30, 175);
+      ctx.fillStyle = c.green;
+      ctx.fillText("OK Fix: const Eigen::Vector3d world_p = R * local_pt + t; materializes before cleanup", 30, 196);
+    } else if (type === "aliasing") {
+      ctx.fillStyle = c.text;
+      ctx.fillText("In-Place Multiplication Aliasing Hazard: H.noalias() = H * W", 24, 28);
+      const drawGrid = (ox, oy, label, bad) => {
+        ctx.fillStyle = c.text;
+        ctx.font = "bold 11.8px ui-monospace, monospace";
+        ctx.fillText(label, ox, oy - 10);
+        for (let r = 0; r < 4; r++) {
+          for (let col = 0; col < 4; col++) {
+            const fill = (bad && r === 0) ? "rgba(220,38,38,0.34)" : (bad && r === 1 && col === 0 ? "rgba(234,88,12,0.28)" : c.card);
+            ctx.fillStyle = fill;
+            ctx.strokeStyle = c.border;
+            ctx.lineWidth = 1.2;
+            ctx.fillRect(ox + col * 36, oy + r * 30, 34, 28);
+            ctx.strokeRect(ox + col * 36, oy + r * 30, 34, 28);
+            ctx.fillStyle = c.text;
+            ctx.font = "10.2px ui-monospace, monospace";
+            ctx.fillText(bad && r === 0 ? "NEW" : `h${r}${col}`, ox + col * 36 + 7, oy + r * 30 + 18);
+          }
+        }
+      };
+      drawGrid(40, 62, "Step 1: overwrite row 0", true);
+      drawGrid(270, 62, "Step 2: reads old H", false);
+      arrow(188, 76, 268, 76, c.red, false);
+      ctx.fillStyle = c.red;
+      ctx.font = "bold 12px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("Overlapping buffer! Original values clobbered", 460, 96);
+      ctx.fillStyle = c.muted;
+      ctx.font = "11.5px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("OK Fix A: H = (H * W).eval(); (temp evaluation)", 460, 128);
+      ctx.fillStyle = c.green;
+      ctx.fillText("OK Fix B: out.noalias() = H * W; (disjoint buffer)", 460, 152);
+    } else if (type === "malloc") {
+      ctx.fillStyle = c.text;
+      ctx.fillText("500 Hz Control Timeline: Hidden malloc Blows Past the 2.0 ms Budget", 24, 28);
+      const bx = 560;
+      ctx.strokeStyle = c.red;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(bx, 48); ctx.lineTo(bx, 185); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = c.red;
+      ctx.font = "bold 11.5px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("500 Hz deadline (2.0 ms)", bx - 72, 45);
+      ctx.fillStyle = c.green;
+      ctx.fillRect(40, 68, 120, 32);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 11.2px ui-monospace, monospace";
+      ctx.fillText("0.38 ms OK", 52, 89);
+      ctx.fillStyle = c.muted;
+      ctx.font = "11.5px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("out_pts.noalias() = R * local_pts (zero heap alloc, deterministic)", 172, 89);
+      ctx.fillStyle = c.blue;
+      ctx.fillRect(40, 124, 120, 32);
+      ctx.fillStyle = c.red;
+      ctx.fillRect(160, 124, 595, 32);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 11.2px ui-monospace, monospace";
+      ctx.fillText("Hidden Eigen malloc / lock contention / page fault -> SIGABRT!", 215, 145);
+      ctx.fillStyle = c.muted;
+      ctx.font = "11.5px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("EIGEN_RUNTIME_NO_MALLOC catches hidden allocations deterministically in unit tests.", 40, 184);
+    } else {
+      ctx.fillStyle = c.text;
+      ctx.fillText("Byte Alignment Layout: 1-Byte Header vs 32-Byte AVX Alignment Boundary", 24, 28);
+      for (let i = 0; i < 16; i++) {
+        const x = 36 + i * 48;
+        const isHdr = i === 0;
+        ctx.fillStyle = isHdr ? "rgba(234,88,12,0.3)" : (i >= 1 && i <= 8 ? "rgba(37,99,235,0.2)" : c.card);
+        ctx.strokeStyle = c.border;
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(x, 66, 46, 42);
+        ctx.strokeRect(x, 66, 46, 42);
+        ctx.fillStyle = c.text;
+        ctx.font = "10.2px ui-monospace, monospace";
+        ctx.fillText(`+${i}`, x + 13, 84);
+        ctx.fillStyle = c.muted;
+        ctx.fillText(isHdr ? "HDR" : (i <= 8 ? "d0" : ".."), x + 12, 100);
+      }
+      ctx.strokeStyle = c.red;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(84, 54); ctx.lineTo(84, 122); ctx.stroke();
+      ctx.fillStyle = c.red;
+      ctx.font = "bold 12px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("raw = pkt + 1 (address mod 32 = 1 != 0) -> vmovapd triggers SIGSEGV", 36, 148);
+      ctx.fillStyle = c.green;
+      ctx.fillText("OK Fix: Eigen::Map<const Eigen::Vector4d, Eigen::Unaligned>(raw) emits safe unaligned load", 36, 174);
+    }
+  }
+
+  function renderCase(idx) {
+    activeIdx = idx;
+    const item = cases[idx];
+    tabs.forEach((b, i) => b.classList.toggle("lab-btn-secondary", i !== idx));
+    promptEl.textContent = `${item.title} — ${item.prompt}`;
+    codeEl.innerHTML = "";
+    item.lines.forEach((line, lIdx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.style.cssText = "display:block;width:100%;text-align:left;padding:0.25rem 0.6rem;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--text-main);font-family:inherit;font-size:inherit;cursor:pointer;";
+      btn.innerHTML = `<span style="color:var(--text-muted);display:inline-block;width:2.2em;">${lIdx + 1}|</span> ${line.replace(/</g, "&lt;").replace(/>/g, "&gt;")}`;
+      btn.addEventListener("mouseenter", () => { if (!btn.dataset.locked) btn.style.background = "var(--brand-soft)"; });
+      btn.addEventListener("mouseleave", () => { if (!btn.dataset.locked) btn.style.background = "transparent"; });
+      btn.addEventListener("click", () => {
+        codeEl.querySelectorAll("button").forEach((el) => {
+          el.dataset.locked = "";
+          el.style.background = "transparent";
+          el.style.borderColor = "transparent";
+        });
+        btn.dataset.locked = "1";
+        if (lIdx === item.bugLine) {
+          solved.add(idx);
+          scoreEl.textContent = `Bugs caught: ${solved.size} / ${cases.length}`;
+          btn.style.background = "var(--ok-bg)";
+          btn.style.borderColor = "var(--ok-color)";
+          fbEl.className = "quiz-feedback show pass";
+          fbEl.innerHTML = `<strong>Spot on! Line ${lIdx + 1} is the bug.</strong> ${item.explain}<br><code style="display:inline-block;margin-top:0.35rem;">Patch: ${item.fix.replace(/</g, "&lt;")}</code>`;
+        } else {
+          btn.style.background = "var(--err-bg)";
+          btn.style.borderColor = "var(--err-color)";
+          fbEl.className = "quiz-feedback show fail";
+          fbEl.innerHTML = `<strong>Line ${lIdx + 1} is not the root cause.</strong> Look again for a lazy expression reference, buffer overlap, hidden temporary allocation, or misaligned cast.`;
+        }
+      });
+      codeEl.appendChild(btn);
+    });
+    fbEl.className = "quiz-feedback";
+    fbEl.innerHTML = "";
+    drawDiagram(item.drawType);
+  }
+
+  tabs.forEach((b, i) => b.addEventListener("click", () => renderCase(i)));
+  const observer = new MutationObserver(() => drawDiagram(cases[activeIdx].drawType));
+  observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  renderCase(0);
+})();
+</script>
+```
+
+---
+
+## 6. Chapter Quiz (5 Questions · Modern C++17 & `Eigen3`) {#sec-ch07-quiz}
+
+```{=html}
+<fieldset class="robotics-quiz" data-quiz-id="ch07_q1">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "Compared with Rust (`RustForge-RL`) move semantics, what happens in C++17 if you write `auto b = std::move(a);` and mistakenly read from `a` afterward?",
+  "options": [
+    "Like Rust, the compiler guarantees an E0382 use-after-move build failure on every code path.",
+    "It usually compiles cleanly; `a` is left in a valid-but-unspecified state (for `std::unique_ptr`, guaranteed `nullptr`), risking a runtime crash or silent logic bug.",
+    "C++ automatically deep-copies `b` back into `a` to keep the program safe.",
+    "`std::move` emits runtime code that zeroes and frees `a`'s stack storage."
+  ],
+  "answer": 1,
+  "summary": "`std::move` is merely a zero-cost cast to an rvalue reference; C++ does not enforce Rust-style path-sensitive borrow checking against use-after-move.",
+  "explanations": [
+    "False. Static analyzers can warn on simple patterns, but the C++ language does not reject use-after-move globally.",
+    "Correct. Dereferencing a moved-from `std::unique_ptr` yields an immediate null-pointer dereference fault.",
+    "Move exists specifically to transfer ownership without deep-copying.",
+    "`std::move` generates zero runtime instructions."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch07_q2">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "Why is writing `auto res = R * p + t;` in `Eigen3` (with `Matrix3d R` and `Vector3d p, t`) and reading `res.x()` on the next line dangerous?",
+  "options": [
+    "`Eigen3` does not overload `+` and requires calling `.add()`.",
+    "`auto` deduces a lazy expression-template view holding a reference to the temporary `R * p`, which is destroyed at the semicolon, causing a dangling reference (UB).",
+    "`auto` silently truncates `double` precision down to `float`.",
+    "`auto` forces a heap allocation on every access and quickly exhausts RAM at 500 Hz."
+  ],
+  "answer": 1,
+  "summary": "PRBonn `Registration.cpp` line 88 explicitly declares `const Eigen::Vector3d residual = ...` so the expression evaluates before temporaries expire.",
+  "explanations": [
+    "`Eigen3` fully overloads `+`, `-`, and `*`.",
+    "Correct. Expression templates fuse loops at zero temporary cost but require concrete LHS types to materialize results.",
+    "Precision remains `double`.",
+    "The bug occurs precisely because no materialized buffer was allocated for the intermediate product."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch07_q3">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "Which statement about `Eigen3` `.noalias()` and matrix aliasing is completely accurate?",
+  "options": [
+    "Adding `.noalias()` to every matrix product—even `A.noalias() = A * B;`—is always safe and fastest.",
+    "`A = A.transpose();` is always safe in-place under `-O3` release builds even without `.transposeInPlace()`.",
+    "`.noalias()` is both safe and eliminates hidden temporary allocations only when the LHS destination buffer is physically disjoint from all RHS operands (e.g., `out_pts.noalias() = R * local_pts;`).",
+    "`.noalias()` converts matrices into `RowMajor` layout automatically."
+  ],
+  "answer": 2,
+  "summary": "`.noalias()` is a programmer-signed contract promising zero memory overlap between source and destination buffers.",
+  "explanations": [
+    "`A.noalias() = A * B;` corrupts `A` by overwriting rows still needed for subsequent dot products.",
+    "Release builds strip debug aliasing assertions, leaving silent corruption. Use `A.transposeInPlace()`.",
+    "Correct. This is the exact pattern required in HW4's `transform_scan_points_se2`.",
+    "`.noalias()` does not alter storage order."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch07_q4">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "In Figure 7.1's live 3,000 × 360 likelihood-field benchmark, switching from NumPy to C++17 with **direct per-ray `exp`/`log`** crushed P99 jitter yet left median latency surprisingly high. What unlocked the true 100 Hz (< 10 ms) speedup?",
+  "options": [
+    "Disabling `-O3` because GCC loop optimization hurts scalar math.",
+    "Eliminating 1.08M redundant transcendental `exp`/`log` calls per frame by prebaking the static map's log-likelihood grid (the Nav2 AMCL optimization) alongside zero-malloc buffers.",
+    "Replacing contiguous `Eigen::VectorXd` arrays with Python lists.",
+    "Removing all `const` qualifiers so the compiler can skip type checking."
+  ],
+  "answer": 1,
+  "summary": "Changing languages removes interpreter overhead and allocation jitter, whereas removing invariant transcendental math inside inner loops delivers the order-of-magnitude leap.",
+  "explanations": [
+    "`-O3` enables aggressive inlining and vectorization.",
+    "Correct. Relative error stays below $10^{-4}$ while single-frame time plummets from ~32 ms to ~4 ms.",
+    "Contiguous native arrays are orders of magnitude faster than boxed Python lists.",
+    "Removing `const` neither speeds up code nor improves safety."
+  ]
+}
+</script>
+</fieldset>
+
+<fieldset class="robotics-quiz" data-quiz-id="ch07_q5">
+<script type="application/json" class="quiz-data">
+{
+  "prompt": "Which mechanism deterministically catches any hidden `Eigen` dynamic heap allocation inside a 500 Hz control unit test?",
+  "options": [
+    "Turning on `-Wall -Wextra` guarantees compile-time detection of all runtime `malloc` calls.",
+    "Defining `#define EIGEN_RUNTIME_NO_MALLOC` before `#include <Eigen/Core>` and wrapping the hot loop in `Eigen::internal::set_is_malloc_allowed(false)` / `(true)`.",
+    "Replacing every `Eigen::Matrix3d` with `Eigen::MatrixXd`.",
+    "Storing point clouds inside `std::list` to avoid vector resizing."
+  ],
+  "answer": 1,
+  "summary": "`EIGEN_RUNTIME_NO_MALLOC` turns any accidental Eigen heap allocation into an immediate assertion failure during testing.",
+  "explanations": [
+    "Compiler warnings cannot statically prove zero runtime allocations across dynamic branches.",
+    "Correct. This exact trap guards HW4's automated C++17 test runner.",
+    "`MatrixXd` moves fixed-size stack matrices onto the heap—the opposite of what you want.",
+    "`std::list` allocates a heap node per element with terrible cache locality."
+  ]
+}
+</script>
+</fieldset>
+```
+
+---
+
+### Next Chapter
+
+With zero-malloc Modern C++17 / `Eigen3` kernels in hand, proceed to **[Chapter 8 · ROS 2 Real-Time Systems, `tf2` Dual-Frame Trees & F1TENTH Closed-Loop Racing](08_p4_ros2_realtime_f1tenth.qmd)** to wire these fast kernels into `rclcpp` executors, DDS QoS compatibility matrices, REP-105 transforms, and a full closed-loop lap on the real **Spielberg** F1 circuit.
+
+> Hands-on checkpoint: after Chapter 8, implement **`HW4`** (`homework/hw4_p4_cpp_eigen_racing/include/student_todo.hpp`) and run:
+> ```bash
+> uv run pytest homework/hw4_p4_cpp_eigen_racing/test_hw4_runner.py
+> ```
